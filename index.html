@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>plant-reliability | Ingeniería de Confiabilidad de Planta & Weibull (ISO 14224 / SMRP)</title>
+
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <!-- Google Fonts Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- KaTeX for Mathematics -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"
+    onload="renderMathInElement(document.body, {delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}]});"></script>
+
+  <!-- App Stylesheet -->
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- Top Header Bar -->
+  <header class="top-header">
+    <div class="header-container">
+      <div class="brand-section">
+        <div class="brand-logo-icon">
+          <i class="fa-solid fa-gears"></i>
+        </div>
+        <div class="brand-title-wrap">
+          <h1>plant-reliability <span class="brand-badge">ISO 14224 / SMRP</span></h1>
+          <p class="brand-subtitle">Auditoría de Confiabilidad, Análisis de Weibull &amp; Optimización de Mantenimiento</p>
+        </div>
+      </div>
+
+      <div class="top-controls">
+        <div class="control-group">
+          <label class="control-label" for="headerAssetSelect">Activo en Foco:</label>
+          <select id="headerAssetSelect" class="asset-select">
+            <!-- Populated by JS -->
+          </select>
+        </div>
+
+        <button id="btnExportReport" class="btn-header btn-export">
+          <i class="fa-solid fa-file-arrow-down"></i> Exportar Informe JSON
+        </button>
+
+        <a href="https://github.com/lorenhey/plant-reliability" target="_blank" class="btn-header">
+          <i class="fa-brands fa-github"></i> Repositorio
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Navigation Tabs Bar -->
+  <nav class="nav-tabs-wrapper">
+    <div class="nav-tabs-list">
+      <button class="nav-tab-btn active" data-tab="tab-metrics">
+        <i class="fa-solid fa-gauge-high"></i> Centro de Confiabilidad
+      </button>
+      <button class="nav-tab-btn" data-tab="tab-weibull">
+        <i class="fa-solid fa-chart-area"></i> Análisis de Weibull
+      </button>
+      <button class="nav-tab-btn" data-tab="tab-policy">
+        <i class="fa-solid fa-screwdriver-wrench"></i> Políticas de Mantenimiento
+      </button>
+      <button class="nav-tab-btn" data-tab="tab-bad-actors">
+        <i class="fa-solid fa-triangle-exclamation"></i> Bad Actors (Críticos)
+      </button>
+      <button class="nav-tab-btn" data-tab="tab-pareto">
+        <i class="fa-solid fa-chart-column"></i> Diagrama de Pareto 80/20
+      </button>
+      <button class="nav-tab-btn" data-tab="tab-chronic">
+        <i class="fa-solid fa-repeat"></i> Fallas Crónicas
+      </button>
+      <button class="nav-tab-btn" data-tab="tab-editor">
+        <i class="fa-solid fa-table"></i> Datos &amp; CMMS / SAP
+      </button>
+      <button class="nav-tab-btn" data-tab="tab-cli">
+        <i class="fa-solid fa-terminal"></i> Terminal CLI
+      </button>
+      <button class="nav-tab-btn" data-tab="tab-theory">
+        <i class="fa-solid fa-book-bookmark"></i> Tratado ISO 14224
+      </button>
+    </div>
+  </nav>
+
+  <!-- Main Container -->
+  <main class="app-main">
+
+    <!-- Active Asset Focus Banner -->
+    <section class="active-asset-banner">
+      <div class="asset-title-group">
+        <div id="activeAssetTag" class="asset-tag-badge">P-101</div>
+        <div class="asset-names">
+          <h2 id="activeAssetName">Bomba de Recirculación de Tintura P-101</h2>
+          <p id="activeAssetType">Bomba Centrífuga 22 kW | Área: Curtido &amp; Acabado</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================= -->
+    <!-- TAB 1: CENTRO DE CONFIABILIDAD Y MÉTRICAS                         -->
+    <!-- ================================================================= -->
+    <div id="tab-metrics" class="tab-pane active">
+
+      <!-- KPI Cards Grid -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-title">
+            <span>MTBF</span>
+            <i class="fa-solid fa-clock-rotate-left"></i>
+          </div>
+          <div id="kpiMtbf" class="kpi-val cyan">640.2 h</div>
+          <div class="kpi-meta">
+            <span>Tiempo Medio Entre Fallas</span>
+            <button class="btn-explain" data-metric="MTBF">
+              <i class="fa-solid fa-circle-question"></i> Explicar
+            </button>
+          </div>
+        </div>
+
+        <div class="kpi-card warning">
+          <div class="kpi-title">
+            <span>MTTR</span>
+            <i class="fa-solid fa-wrench"></i>
+          </div>
+          <div id="kpiMttr" class="kpi-val amber">3.8 h</div>
+          <div class="kpi-meta">
+            <span>Tiempo Medio de Reparación</span>
+            <button class="btn-explain" data-metric="MTTR">
+              <i class="fa-solid fa-circle-question"></i> Explicar
+            </button>
+          </div>
+        </div>
+
+        <div class="kpi-card savings">
+          <div class="kpi-title">
+            <span>Disponibilidad (A)</span>
+            <i class="fa-solid fa-check-double"></i>
+          </div>
+          <div id="kpiAvailability" class="kpi-val emerald">97.85%</div>
+          <div class="kpi-meta">
+            <span id="badgeAvailability" class="compliance-badge pass">Excelente (≥ 95%)</span>
+            <button class="btn-explain" data-metric="AVAILABILITY">
+              <i class="fa-solid fa-circle-question"></i> Explicar
+            </button>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-title">
+            <span>OEE Global</span>
+            <i class="fa-solid fa-industry"></i>
+          </div>
+          <div id="kpiOee" class="kpi-val">91.10%</div>
+          <div class="kpi-meta">
+            <span>A × P × Q (Nominal)</span>
+            <button class="btn-explain" data-metric="OEE">
+              <i class="fa-solid fa-circle-question"></i> Explicar
+            </button>
+          </div>
+        </div>
+
+        <div class="kpi-card danger">
+          <div class="kpi-title">
+            <span>Cantidad de Fallas</span>
+            <i class="fa-solid fa-bolt-lightning"></i>
+          </div>
+          <div id="kpiFailures" class="kpi-val">38</div>
+          <div class="kpi-meta">
+            <span>Órdenes Correctivas</span>
+            <span>Período Completo</span>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-title">
+            <span>Parada Acumulada</span>
+            <i class="fa-solid fa-hourglass-end"></i>
+          </div>
+          <div id="kpiTotalDowntime" class="kpi-val">144.5 h</div>
+          <div class="kpi-meta">
+            <span>Downtime Total</span>
+            <span id="kpiTotalCost" style="color: var(--accent-amber); font-weight: 600;">$98.400</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Explain Callout -->
+      <div class="callout-box">
+        <strong><i class="fa-solid fa-lightbulb"></i> Principio de Auditabilidad de Loren:</strong><br>
+        «Una métrica de confiabilidad es inútil si el ingeniero de planta no puede explicar exactamente cómo fue calculada». Tocá cualquier botón <strong>"Explicar"</strong> para ver el desglose paso a paso de los datos crutos, componentes, deducciones y supuestos normativos.
+      </div>
+
+      <!-- Asset Performance Summary Table -->
+      <div class="table-card">
+        <div class="chart-header">
+          <div class="chart-title"><i class="fa-solid fa-table-cells"></i> Panorama de Confiabilidad por Activo de Planta</div>
+          <div class="chart-subtitle">Resumen comparativo bajo norma ISO 14224</div>
+        </div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Tag Activo</th>
+              <th>Descripción</th>
+              <th class="num">Disponibilidad</th>
+              <th class="num">MTBF (h)</th>
+              <th class="num">MTTR (h)</th>
+              <th class="num">Fallas</th>
+              <th class="num">Downtime (h)</th>
+              <th class="num">Costo Total</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="metricsSummaryTableBody">
+            <!-- Populated by JS -->
+          </tbody>
+        </table>
+      </div>
+
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- TAB 2: ANÁLISIS DE WEIBULL & CURVA DE LA BAÑERA                   -->
+    <!-- ================================================================= -->
+    <div id="tab-weibull" class="tab-pane">
+
+      <!-- Weibull Parameters KPI Grid -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-title">
+            <span>Factor de Forma (β)</span>
+            <i class="fa-solid fa-bezier-curve"></i>
+          </div>
+          <div id="weibullBetaVal" class="kpi-val cyan">1.842</div>
+          <div class="kpi-meta">
+            <span>Pendiente en papel Weibull</span>
+            <span id="badgeWeibullRegime" class="compliance-badge pass">Desgaste (β &gt; 1)</span>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-title">
+            <span>Vida Característica (η)</span>
+            <i class="fa-solid fa-stopwatch"></i>
+          </div>
+          <div id="weibullEtaVal" class="kpi-val">720 h</div>
+          <div class="kpi-meta">
+            <span>Escala Weibull (R = 36.8%)</span>
+            <span>63.2% de fallas</span>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-title">
+            <span>MTTF Teórico</span>
+            <i class="fa-solid fa-calculator"></i>
+          </div>
+          <div id="weibullMttfVal" class="kpi-val">640 h</div>
+          <div class="kpi-meta">
+            <span>η · Γ(1 + 1/β)</span>
+            <span>Media teórica</span>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-title">
+            <span>Bondad de Ajuste (R²)</span>
+            <i class="fa-solid fa-chart-line"></i>
+          </div>
+          <div id="weibullR2Val" class="kpi-val emerald">0.965</div>
+          <div class="kpi-meta">
+            <span>Rangos de Bernard</span>
+            <span class="compliance-badge pass">Ajuste Alto</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Regime Banner -->
+      <div class="callout-box" style="margin-bottom: 1.5rem;">
+        <strong id="weibullRegimeTitle"><i class="fa-solid fa-triangle-exclamation"></i> Régimen Diagnosticado</strong><br>
+        <span id="weibullInterpretationText">Cargando diagnóstico de Weibull...</span>
+      </div>
+
+      <!-- Charts Grid -->
+      <div class="charts-grid">
+        <div class="chart-card">
+          <div class="chart-header">
+            <div>
+              <div class="chart-title"><i class="fa-solid fa-chart-area"></i> Confiabilidad R(t) y Tasa de Falla h(t)</div>
+              <div class="chart-subtitle">Curva de la Bañera: R(t) decreciente y tasa instantánea de riesgo h(t)</div>
+            </div>
+          </div>
+          <div id="chartWeibullCurves"></div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <div>
+              <div class="chart-title"><i class="fa-solid fa-chart-line"></i> Papel de Probabilidad de Weibull</div>
+              <div class="chart-subtitle">Linealización ln(ln(1/(1-F))) vs ln(t) con rangos medianos de Bernard</div>
+            </div>
+          </div>
+          <div id="chartWeibullPlot"></div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- TAB 3: POLÍTICAS DE MANTENIMIENTO PREVENTIVO                      -->
+    <!-- ================================================================= -->
+    <div id="tab-policy" class="tab-pane">
+
+      <!-- Policy Costs Configuration Bar -->
+      <div class="weights-control-bar">
+        <div class="control-group">
+          <label class="control-label">Costo Preventivo ($):</label>
+          <input type="number" id="inputCostPm" value="450" class="dataset-select" style="width: 100px;">
+        </div>
+
+        <div class="control-group">
+          <label class="control-label">Costo Falla Correctiva ($):</label>
+          <input type="number" id="inputCostCm" value="3200" class="dataset-select" style="width: 110px;">
+        </div>
+
+        <button id="btnRecalculatePolicy" class="btn-header btn-export">
+          <i class="fa-solid fa-calculator"></i> Optimizar Intervalo Tp
+        </button>
+      </div>
+
+      <!-- Policy Comparison KPI Grid -->
+      <div class="kpi-grid">
+        <div class="kpi-card savings">
+          <div class="kpi-title">
+            <span>Intervalo Óptimo (Tp*)</span>
+            <i class="fa-solid fa-calendar-check"></i>
+          </div>
+          <div id="policyOptimalTp" class="kpi-val emerald">380 horas</div>
+          <div class="kpi-meta">
+            <span>Reemplazo preventivo</span>
+            <span id="badgePolicySavings" class="compliance-badge pass">Ahorro 24.5%</span>
+          </div>
+        </div>
+
+        <div class="kpi-card danger">
+          <div class="kpi-title">
+            <span>Costo Run-to-Failure</span>
+            <i class="fa-solid fa-triangle-exclamation"></i>
+          </div>
+          <div id="policyRtfCost" class="kpi-val">5.00 $/h</div>
+          <div class="kpi-meta">
+            <span>Costo horario reactivo</span>
+            <span>Cost_CM / MTTF</span>
+          </div>
+        </div>
+
+        <div class="kpi-card savings">
+          <div class="kpi-title">
+            <span>Costo Preventivo Óptimo</span>
+            <i class="fa-solid fa-piggy-bank"></i>
+          </div>
+          <div id="policyOptimalCost" class="kpi-val emerald">3.78 $/h</div>
+          <div class="kpi-meta">
+            <span>Mínimo de la curva C(tp)</span>
+            <span>Ciclo planificado</span>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-title">
+            <span>Ahorro Económico</span>
+            <i class="fa-solid fa-percent"></i>
+          </div>
+          <div id="policySavingsPct" class="kpi-val cyan">-24.5%</div>
+          <div class="kpi-meta">
+            <span>Reducción de costos de parada</span>
+            <span>Preventivo vs Falla</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recommendation Card -->
+      <div class="callout-box" style="margin-bottom: 1.5rem;">
+        <strong id="policyRecommendationTitle"><i class="fa-solid fa-lightbulb"></i> Recomendación de Ingeniería</strong><br>
+        <span id="policyRecommendationReason">Calculando política de mantenimiento óptima...</span>
+      </div>
+
+      <!-- Cost Optimization Curve Chart -->
+      <div class="chart-card full-width">
+        <div class="chart-header">
+          <div>
+            <div class="chart-title"><i class="fa-solid fa-chart-line"></i> Curva de Costo Horario Esperado C(t_p) vs Run-to-Failure</div>
+            <div class="chart-subtitle">El punto verde señala el intervalo óptimo t_p* que minimiza el costo total de ciclo de vida</div>
+          </div>
+        </div>
+        <div id="chartPolicyCost"></div>
+      </div>
+
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- TAB 4: BAD ACTORS & RANKING DE ACTIVOS CRÍTICOS                   -->
+    <!-- ================================================================= -->
+    <div id="tab-bad-actors" class="tab-pane">
+
+      <!-- Weights Control Bar -->
+      <div class="weights-control-bar">
+        <span class="control-label">Ponderación del Score Compuesto:</span>
+        <div class="weight-item">
+          <span>Frecuencia:</span>
+          <input type="range" id="sliderWeightFreq" min="0" max="100" value="30">
+          <strong id="lblWeightFreq">30%</strong>
+        </div>
+        <div class="weight-item">
+          <span>Downtime:</span>
+          <input type="range" id="sliderWeightDt" min="0" max="100" value="40">
+          <strong id="lblWeightDt">40%</strong>
+        </div>
+        <div class="weight-item">
+          <span>Costo:</span>
+          <input type="range" id="sliderWeightCost" min="0" max="100" value="20">
+          <strong id="lblWeightCost">20%</strong>
+        </div>
+        <div class="weight-item">
+          <span>Cronicidad:</span>
+          <input type="range" id="sliderWeightChr" min="0" max="100" value="10">
+          <strong id="lblWeightChr">10%</strong>
+        </div>
+      </div>
+
+      <!-- Bad Actors Ranking Table -->
+      <div class="table-card">
+        <div class="chart-header">
+          <div class="chart-title"><i class="fa-solid fa-triangle-exclamation"></i> Ranking de Activos Críticos (Bad Actors)</div>
+          <div class="chart-subtitle">Clasificación multidimensional para priorizar presupuestos de mantenimiento e ingeniería</div>
+        </div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Rank</th>
+              <th>Activo</th>
+              <th>Nombre &amp; Área</th>
+              <th class="num">Score Compuesto</th>
+              <th class="num">Frecuencia</th>
+              <th class="num">Downtime Total</th>
+              <th class="num">Costo Total</th>
+              <th class="num">Índice Cronicidad</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="badActorsTableBody">
+            <!-- Populated by JS -->
+          </tbody>
+        </table>
+      </div>
+
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- TAB 5: DIAGRAMA DE PARETO 80/20                                   -->
+    <!-- ================================================================= -->
+    <div id="tab-pareto" class="tab-pane">
+
+      <!-- Pareto Filter Controls -->
+      <div class="weights-control-bar">
+        <div class="control-group">
+          <label class="control-label" for="paretoDimensionSelect">Dimensión de Análisis:</label>
+          <select id="paretoDimensionSelect" class="dataset-select">
+            <option value="asset_id">Por Equipo / Activo</option>
+            <option value="failure_mode">Por Modo de Falla</option>
+            <option value="maintenance_type">Por Tipo de Mantenimiento</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label class="control-label" for="paretoMetricSelect">Métrica de Impacto:</label>
+          <select id="paretoMetricSelect" class="dataset-select">
+            <option value="downtime_hours">Horas de Parada (Downtime)</option>
+            <option value="cost">Costo de Reparación ($)</option>
+            <option value="event_count">Cantidad de Eventos / Fallas</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Pareto Chart -->
+      <div class="chart-card full-width" style="margin-bottom: 1.5rem;">
+        <div class="chart-header">
+          <div>
+            <div class="chart-title"><i class="fa-solid fa-chart-column"></i> Diagrama de Pareto con Curva de Lorenz Acumulada</div>
+            <div class="chart-subtitle">Identificación de los "pocos vitales" que concentran el 80% de las pérdidas en la planta</div>
+          </div>
+        </div>
+        <div id="chartPareto"></div>
+      </div>
+
+      <!-- Pareto Data Table -->
+      <div class="table-card">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Categoría</th>
+              <th class="num">Impacto Absoluto</th>
+              <th class="num">Porcentaje</th>
+              <th class="num">Porcentaje Acumulado</th>
+              <th>Clasificación Pareto</th>
+            </tr>
+          </thead>
+          <tbody id="paretoTableBody">
+            <!-- Populated by JS -->
+          </tbody>
+        </table>
+      </div>
+
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- TAB 6: DETECCIÓN DE FALLAS CRÓNICAS                               -->
+    <!-- ================================================================= -->
+    <div id="tab-chronic" class="tab-pane">
+
+      <!-- Chronic Filter Controls -->
+      <div class="weights-control-bar">
+        <div class="control-group">
+          <label class="control-label" for="inputChronicDays">Ventana de Repetición Crónica (días):</label>
+          <input type="number" id="inputChronicDays" value="30" class="dataset-select" style="width: 90px;">
+        </div>
+      </div>
+
+      <div class="callout-box">
+        <strong><i class="fa-solid fa-repeat"></i> ¿Por qué detectar Fallas Crónicas?</strong><br>
+        Cuando el mismo modo de falla (ej. rotura de sello mecánico o sobrecalentamiento de rodamientos) se repite varias veces en el mismo equipo en menos de 30 o 60 días, el equipo de mantenimiento está cambiando piezas pero no resolviendo la <strong>causa raíz</strong> (desalineación, lubricación inadecuada, cavitación o vibraciones inducidas).
+      </div>
+
+      <!-- Chronic Table -->
+      <div class="table-card">
+        <div class="chart-header">
+          <div class="chart-title"><i class="fa-solid fa-triangle-exclamation"></i> Fallas Crónicas y Repetitivas Identificadas</div>
+        </div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Activo</th>
+              <th>Modo de Falla Repetido</th>
+              <th class="num">Ocurrencias Totales</th>
+              <th class="num">Repeticiones en Ventana</th>
+              <th class="num">Downtime Acumulado</th>
+              <th class="num">Costo Acumulado</th>
+              <th>Estado Causa Raíz</th>
+            </tr>
+          </thead>
+          <tbody id="chronicTableBody">
+            <!-- Populated by JS -->
+          </tbody>
+        </table>
+      </div>
+
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- TAB 7: DATOS & CMMS / SAP                                         -->
+    <!-- ================================================================= -->
+    <div id="tab-editor" class="tab-pane">
+
+      <!-- Data Quality Status -->
+      <div id="qualityStatusBanner" class="status-banner valid">
+        <i class="fa-solid fa-circle-check"></i>
+        <span>Dataset de mantenimiento auditado y consistente.</span>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-title"><span>Total de Registros</span><i class="fa-solid fa-list-ol"></i></div>
+          <div id="qualityTotalRecords" class="kpi-val cyan">201</div>
+          <div class="kpi-meta"><span>Órdenes de trabajo</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-title"><span>Sin Fecha Fin</span><i class="fa-solid fa-calendar-xmark"></i></div>
+          <div id="qualityMissingEnd" class="kpi-val">0</div>
+          <div class="kpi-meta"><span>Excluidos de MTTR</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-title"><span>Duración Negativa</span><i class="fa-solid fa-ban"></i></div>
+          <div id="qualityNegativeDur" class="kpi-val">0</div>
+          <div class="kpi-meta"><span>Inconsistencias de hora</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-title"><span>Sin Modo de Falla</span><i class="fa-solid fa-tag"></i></div>
+          <div id="qualityUnclassified" class="kpi-val amber">1</div>
+          <div class="kpi-meta"><span>Pendientes de análisis</span></div>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="chart-header">
+          <div class="chart-title"><i class="fa-solid fa-file-csv"></i> Importar Datos Propios de CMMS / SAP (CSV)</div>
+          <button id="btnResetDemo" class="btn-header">
+            <i class="fa-solid fa-rotate-left"></i> Restaurar Dataset Demo
+          </button>
+        </div>
+        <textarea id="customCsvTextarea" class="csv-textarea" placeholder="equipment,failure_start,failure_end,maintenance_type,failure_mode,cost,work_order
+P-101,2023-01-08 00:56:11,2023-01-09 13:03:28,CORRECTIVE,VIBRATION,3193.96,WO-64886
+P-102,2023-01-04 19:08:42,2023-01-05 00:28:17,CORRECTIVE,VIBRATION,3910.31,WO-94664
+..."></textarea>
+        <button id="btnParseCsv" class="btn-header btn-export">
+          <i class="fa-solid fa-gear"></i> Procesar y Auditar Dataset
+        </button>
+      </div>
+
+      <div class="table-card">
+        <div class="chart-header">
+          <div class="chart-title"><i class="fa-solid fa-table-list"></i> Vista de Órdenes de Mantenimiento Activas</div>
+        </div>
+        <div id="dataEditorWrapper">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- TAB 8: TERMINAL CLI `plant-reliability`                           -->
+    <!-- ================================================================= -->
+    <div id="tab-cli" class="tab-pane">
+
+      <div class="terminal-card">
+        <div class="terminal-header">
+          <div class="terminal-dots">
+            <div class="terminal-dot red"></div>
+            <div class="terminal-dot yellow"></div>
+            <div class="terminal-dot green"></div>
+          </div>
+          <div class="terminal-title">plant-reliability CLI Emulator (v2.0.0)</div>
+          <div style="font-size: 0.75rem; color: var(--text-dim); font-family: var(--font-mono);">Python 3.12 / Typer</div>
+        </div>
+
+        <div id="cliOutput" class="terminal-output">
+          <div class="cli-info">plant-reliability CLI (v2.0.0)</div>
+          <div class="cli-dim">Toolkit de ingeniería de confiabilidad auditable según ISO 14224 y SMRP.</div>
+          <div class="cli-dim">Escribí <span class="cli-cmd">help</span> para consultar los comandos disponibles.</div>
+          <br>
+        </div>
+
+        <div class="terminal-input-bar">
+          <span class="terminal-prompt">plant-reliability:~$</span>
+          <input type="text" id="cliInput" class="terminal-input" placeholder="Escribí un comando, ej: plant-reliability explain MTBF P-101, plant-reliability bad-actors..." autofocus>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- TAB 9: TRATADO ISO 14224 & TEORÍA DE CONFIABILIDAD                -->
+    <!-- ================================================================= -->
+    <div id="tab-theory" class="tab-pane">
+
+      <article class="theory-content">
+        <h2>1. Principio Fundamental de la Confiabilidad Auditable</h2>
+        <p>
+          En la práctica cotidiana de planta (en fábricas como Boxmark y en la industria petroquímica o automotriz), los registros de mantenimiento extraídos de CMMS (SAP PM, IBM Maximo, etc.) suelen estar incompletos, contener errores de tipeo y carecer de rigurosidad matemática.
+        </p>
+        <p>
+          El lema de <code>plant-reliability</code> es tajante:
+          <blockquote>«Una métrica de confiabilidad es inútil si el ingeniero no puede explicar exactamente cómo fue calculada.»</blockquote>
+        </p>
+
+        <h2>2. Formulación de Métricas según ISO 14224 y SMRP</h2>
+        <p>
+          La norma <strong>ISO 14224</strong> estandariza la recolección y el intercambio de datos de confiabilidad y mantenimiento para equipos industriales:
+        </p>
+
+        <div class="math-card">
+          $$MTBF = \frac{\text{Tiempo Total de Operación (Uptime)}}{\text{Cantidad de Fallas Reparables (N)}}$$
+        </div>
+
+        <div class="math-card">
+          $$MTTR = \frac{\text{Tiempo Total de Reparación Efectiva}}{\text{Cantidad de Reparaciones Válidas con Fecha Fin}}$$
+        </div>
+
+        <div class="math-card">
+          $$A = \frac{MTBF}{MTBF + MTTR} = \frac{\text{Uptime}}{\text{Uptime} + \text{Downtime}} \times 100\%$$
+        </div>
+
+        <h2>3. Distribución de Weibull y la Curva de la Bañera</h2>
+        <p>
+          La distribución de probabilidad de Weibull de 2 parámetros es la herramienta matemática más potente de la ingeniería de confiabilidad:
+        </p>
+
+        <div class="math-card">
+          $$R(t) = e^{-\left(\frac{t}{\eta}\right)^\beta}, \quad F(t) = 1 - e^{-\left(\frac{t}{\eta}\right)^\beta}$$
+        </div>
+
+        <p>
+          La tasa instantánea de falla (función de riesgo o <em>hazard rate</em>) describe la probabilidad condicional de falla por unidad de tiempo dado que el equipo sobrevivió hasta el instante $t$:
+        </p>
+
+        <div class="math-card">
+          $$h(t) = \frac{f(t)}{R(t)} = \frac{\beta}{\eta} \left(\frac{t}{\eta}\right)^{\beta - 1}$$
+        </div>
+
+        <div class="callout-box">
+          <strong>Interpretación Física del Factor de Forma $\beta$:</strong>
+          <ul>
+            <li><strong>$\beta &lt; 1$ (Tasa Decreciente):</strong> Mortalidad infantil. Errores de ensamblaje, defectos de fabricación, puesta en marcha defectuosa. El mantenimiento preventivo regular empeora la confiabilidad al introducir perturbaciones humanas.</li>
+            <li><strong>$\beta \approx 1$ ($\beta = 1.0$, Tasa Constante):</strong> Distribución exponencial. Fallas puramente aleatorias causadas por choques operacionales impredecibles. Reemplazar piezas a tiempo fijo no tiene ningún beneficio matemático.</li>
+            <li><strong>$\beta &gt; 1$ (Tasa Creciente):</strong> Zona de desgaste físico, envejecimiento, fatiga, cavitación o corrosión. Solo aquí el mantenimiento preventivo sistemático por horas de marcha es rentable y efectivo.</li>
+          </ul>
+        </div>
+
+        <h2>4. Optimización de Políticas de Reemplazo Preventivo</h2>
+        <p>
+          Bajo una política de reemplazo por edad (<em>Age Replacement Policy</em>), se planifica el cambio preventivo a un intervalo de tiempo $t_p$. El costo esperado por unidad de tiempo $C(t_p)$ es:
+        </p>
+
+        <div class="math-card">
+          $$C(t_p) = \frac{Cost_{PM} \cdot R(t_p) + Cost_{CM} \cdot F(t_p)}{\int_0^{t_p} R(t) \, dt}$$
+        </div>
+
+        <p>
+          Donde $Cost_{PM}$ es el costo de reemplazo preventivo programado y $Cost_{CM}$ es el costo integral de la falla correctiva (incluyendo horas de operarios, repuestos y lucro cesante por parada de línea).
+        </p>
+      </article>
+
+    </div>
+
+  </main>
+
+  <!-- Slide-out Explain Mode Drawer -->
+  <aside id="explainDrawer" class="explain-drawer">
+    <div class="drawer-header">
+      <h3 id="explainDrawerTitle"><i class="fa-solid fa-circle-question"></i> Explicación de Métrica</h3>
+      <button id="btnCloseExplainDrawer" class="btn-close-drawer">&times;</button>
+    </div>
+    <div class="drawer-body">
+      <p style="font-size: 0.8rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700;">Ecuación Matemática:</p>
+      <div id="explainDrawerEquation" class="explain-formula-box">
+        MTBF = Uptime / Cantidad de Fallas
+      </div>
+
+      <p style="font-size: 0.8rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; margin-top: 1.25rem;">Pasos de Cálculo Aritmético:</p>
+      <ol id="explainDrawerSteps" class="explain-steps-list">
+        <!-- Populated by JS -->
+      </ol>
+
+      <div class="callout-box">
+        <strong>Interpretación Técnica:</strong><br>
+        <span id="explainDrawerInterpretation">-</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Footer -->
+  <footer class="app-footer">
+    <div class="footer-content">
+      <div>
+        <strong>plant-reliability</strong> &mdash; Toolkit Abierto de Ingeniería de Confiabilidad y Mantenimiento de Planta.
+        <br>
+        <span style="font-size: 0.75rem;">Confiabilidad auditable, Weibull, SMRP e ISO 14224.</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/lorenhey/plant-reliability" target="_blank"><i class="fa-brands fa-github"></i> GitHub</a>
+        <a href="https://github.com/lorenhey" target="_blank"><i class="fa-solid fa-user-gear"></i> lorenhey</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Scripts -->
+  <script src="js/plant-data.js"></script>
+  <script src="js/reliability-engine.js"></script>
+  <script src="js/chart-renderer.js"></script>
+  <script src="js/app.js"></script>
+
+</body>
+</html>
