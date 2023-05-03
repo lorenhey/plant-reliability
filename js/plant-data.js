@@ -1,19 +1,20 @@
 /**
- * plant-reliability - Datasets & Industrial Equipment Presets
- * Real plant maintenance records and asset definitions.
+ * plant-reliability - Dataset sintético de demostración y catálogo de equipos
+ * Datos generados sintéticamente (semilla reproducible, equivalentes a demo_generator.py).
+ * No corresponden a ninguna instalación industrial real.
  */
 
 const EQUIPMENT_CATALOG = {
-  'P-101': { name: 'Bomba de Recirculación de Tintura P-101', type: 'Bomba Centrífuga 22 kW', area: 'Curtido & Acabado', pm_cost: 450, cm_cost: 3200 },
-  'P-102': { name: 'Bomba de Alimentación de Pasta P-102', type: 'Bomba de Cavidad Progresiva 15 kW', area: 'Líneas de Acabado', pm_cost: 500, cm_cost: 3800 },
-  'P-103': { name: 'Bomba de Agua Descalcificada P-103', type: 'Bomba Centrífuga Multietapa 18 kW', area: 'Tratamiento de Agua', pm_cost: 350, cm_cost: 2500 },
-  'P-104': { name: 'Bomba Dosificadora de Químicos P-104', type: 'Bomba Dosificadora de Membrana', area: 'Laboratorio / Mezclas', pm_cost: 300, cm_cost: 2100 },
-  'P-105': { name: 'Bomba de Efluentes y Lavado P-105', type: 'Bomba Sumergible de Lodos', area: 'Tratamiento de Efluentes', pm_cost: 600, cm_cost: 4200 },
-  'C-201': { name: 'Compresor de Aire Principal C-201', type: 'Compresor de Tornillo Rotativo 90 kW', area: 'Central Neumática', pm_cost: 850, cm_cost: 5500 },
-  'C-202': { name: 'Compresor de Aire Secundario C-202', type: 'Compresor de Tornillo Rotativo 75 kW', area: 'Central Neumática', pm_cost: 750, cm_cost: 4800 },
-  'C-203': { name: 'Compresor de Aire de Respaldo C-203', type: 'Compresor de Tornillo Rotativo 75 kW', area: 'Central Neumática', pm_cost: 750, cm_cost: 4800 },
-  'M-301': { name: 'Prensa de Grabado Térmico Continuo M-301', type: 'Prensa Hidráulica 120 Ton', area: 'Acabado Automotriz', pm_cost: 950, cm_cost: 6200 },
-  'M-302': { name: 'Túnel de Secado al Vacío M-302', type: 'Sistema de Secado al Vacío 6 Platos', area: 'Secaderos', pm_cost: 1100, cm_cost: 7500 }
+  'P-101': { name: 'Bomba centrífuga de recirculación', type: 'Bomba centrífuga 22 kW', area: 'Proceso térmico', pm_cost: 450, cm_cost: 3200 },
+  'P-102': { name: 'Bomba de transferencia de proceso', type: 'Bomba de cavidad progresiva 15 kW', area: 'Transferencia de fluidos', pm_cost: 500, cm_cost: 3800 },
+  'P-103': { name: 'Bomba de agua de proceso', type: 'Bomba centrífuga multietapa 18 kW', area: 'Servicios / Agua', pm_cost: 350, cm_cost: 2500 },
+  'P-104': { name: 'Bomba dosificadora de reactivos', type: 'Bomba dosificadora de membrana', area: 'Dosificación', pm_cost: 300, cm_cost: 2100 },
+  'P-105': { name: 'Bomba de efluentes', type: 'Bomba sumergible de lodos', area: 'Tratamiento de efluentes', pm_cost: 600, cm_cost: 4200 },
+  'C-201': { name: 'Compresor de aire principal', type: 'Compresor de tornillo rotativo 90 kW', area: 'Central neumática', pm_cost: 850, cm_cost: 5500 },
+  'C-202': { name: 'Compresor de aire secundario', type: 'Compresor de tornillo rotativo 75 kW', area: 'Central neumática', pm_cost: 750, cm_cost: 4800 },
+  'C-203': { name: 'Compresor de aire de respaldo', type: 'Compresor de tornillo rotativo 75 kW', area: 'Central neumática', pm_cost: 750, cm_cost: 4800 },
+  'M-301': { name: 'Prensa hidráulica de conformado', type: 'Prensa hidráulica 120 t', area: 'Línea de prensado', pm_cost: 950, cm_cost: 6200 },
+  'M-302': { name: 'Secador industrial al vacío', type: 'Sistema de secado al vacío 6 platos', area: 'Secado', pm_cost: 1100, cm_cost: 7500 }
 };
 
 const DEMO_MAINTENANCE_EVENTS = [
@@ -1831,8 +1832,8 @@ const DEMO_MAINTENANCE_EVENTS = [
 const PRESET_CASES = {
   default_plant: {
     id: 'default_plant',
-    name: 'Planta de Procesos Químicos y Manufactura (Dataset Real)',
-    description: 'Historial de 3 años (2023-2025) con 201 órdenes de mantenimiento correctivo en bombas de proceso, compresores de tornillo y prensas industriales.',
+    name: 'Planta de procesos (dataset sintético de demostración)',
+    description: 'Historial sintético de 3 años (2023-2025) con 201 registros de mantenimiento correctivo en bombas, compresores y equipos de proceso, con imperfecciones intencionales para probar la auditoría de calidad.',
     events: DEMO_MAINTENANCE_EVENTS
   }
 };

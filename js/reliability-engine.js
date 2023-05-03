@@ -1,11 +1,12 @@
 /**
- * plant-reliability - Core Reliability Engineering Engine
- * Faithful JavaScript implementation of Weibull analysis, maintenance policy optimization,
- * ISO 14224 / SMRP metrics (MTBF, MTTR, Availability, OEE), Bad Actors, and Pareto.
+ * plant-reliability - Motor de Ingeniería de Confiabilidad (cliente local)
+ * Implementación en JavaScript puro de auditoría de calidad de datos, líneas de tiempo,
+ * métricas ISO 14224 / SMRP (MTBF, MTTR, Disponibilidad, OEE), Weibull (2 parámetros),
+ * optimización de políticas de mantenimiento, Bad Actors, Pareto y fallas crónicas.
  */
 
 class MathUtils {
-  // Lanczos approximation of Gamma function
+  // Aproximación de Lanczos para la función Gamma
   static gamma(z) {
     const g = 7;
     const C = [
@@ -31,17 +32,16 @@ class MathUtils {
     return Math.sqrt(2 * Math.PI) * Math.pow(t, z + 0.5) * Math.exp(-t) * base;
   }
 
-  // Linear regression fit: y = m*x + b
+  // Regresión lineal por mínimos cuadrados: y = m*x + b
   static linearFit(xs, ys) {
     const n = xs.length;
     if (n < 2) return { m: 1, b: 0, r2: 0 };
-    let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0, sumY2 = 0;
+    let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
     for (let i = 0; i < n; i++) {
       sumX += xs[i];
       sumY += ys[i];
       sumXY += xs[i] * ys[i];
       sumX2 += xs[i] * xs[i];
-      sumY2 += ys[i] * ys[i];
     }
     const denom = n * sumX2 - sumX * sumX;
     if (Math.abs(denom) < 1e-12) return { m: 1, b: 0, r2: 0 };
@@ -49,7 +49,6 @@ class MathUtils {
     const m = (n * sumXY - sumX * sumY) / denom;
     const b = (sumY - m * sumX) / n;
 
-    // R2 calculation
     const yMean = sumY / n;
     let ssTot = 0, ssRes = 0;
     for (let i = 0; i < n; i++) {
@@ -61,7 +60,7 @@ class MathUtils {
     return { m, b, r2: Math.max(0, r2) };
   }
 
-  // Numerical trapezoidal integration of an array of (x, y) points
+  // Integración numérica por regla del trapecio
   static trapezoid(xs, ys) {
     let sum = 0;
     for (let i = 0; i < xs.length - 1; i++) {
@@ -75,85 +74,160 @@ class MathUtils {
 
 class ReliabilityEngine {
   /**
-   * Parse raw events into normalized event objects with duration in hours
+   * Normaliza registros crudos preservando flags de integridad (duraciones negativas o faltantes).
    */
   static processRawEvents(rawList) {
     return rawList.map((row, idx) => {
-      const start = row.failure_start ? new Date(row.failure_start.replace(" ", "T")) : null;
-      const end = row.failure_end ? new Date(row.failure_end.replace(" ", "T")) : null;
-      
+      const rawStart = row.failure_start ? String(row.failure_start).trim() : "";
+      const rawEnd = row.failure_end ? String(row.failure_end).trim() : "";
+      const start = rawStart ? new Date(rawStart.replace(" ", "T")) : null;
+      const end = rawEnd ? new Date(rawEnd.replace(" ", "T")) : null;
+
+      const validStart = start && !isNaN(start.getTime()) ? start : null;
+      const validEnd = end && !isNaN(end.getTime()) ? end : null;
+
+      let rawDurationHours = null;
       let durationHours = 0;
-      if (start && end && !isNaN(start.getTime()) && !isNaN(end.getTime())) {
-        durationHours = Math.max(0, (end.getTime() - start.getTime()) / (1000 * 3600));
+      let hasNegativeDuration = false;
+
+      if (validStart && validEnd) {
+        rawDurationHours = (validEnd.getTime() - validStart.getTime()) / (1000 * 3600);
+        if (rawDurationHours < 0) {
+          hasNegativeDuration = true;
+          durationHours = 0;
+        } else {
+          durationHours = rawDurationHours;
+        }
       }
+
+      const rawMode = row.failure_mode !== null && row.failure_mode !== undefined
+        ? String(row.failure_mode).trim()
+        : "";
 
       return {
         id: row.work_order || `EV-${idx + 1}`,
-        asset_id: row.equipment || "UNKNOWN",
-        start_time: start,
-        end_time: end,
+        asset_id: row.equipment ? String(row.equipment).trim() : "UNKNOWN",
+        start_time: validStart,
+        end_time: validEnd,
+        raw_duration_hours: rawDurationHours,
         duration_hours: durationHours,
-        maintenance_type: row.maintenance_type ? row.maintenance_type.toUpperCase() : "CORRECTIVE",
-        failure_mode: row.failure_mode || "SIN_CLASIFICAR",
+        has_negative_duration: hasNegativeDuration,
+        maintenance_type: row.maintenance_type ? String(row.maintenance_type).trim().toUpperCase() : "CORRECTIVE",
+        failure_mode: rawMode || "SIN_CLASIFICAR",
         cost: Number(row.cost) || 0,
-        work_order: row.work_order || `WO-${idx + 1}`
+        work_order: row.work_order ? String(row.work_order).trim() : `WO-${idx + 1}`
       };
     });
   }
 
   /**
-   * Validate dataset data quality (missing dates, negative durations, unclassified records)
+   * Evalúa la calidad de datos antes de confiar en las métricas.
    */
   static checkDataQuality(events) {
+    let missingStartDates = 0;
     let missingEndDates = 0;
-    let zeroOrNegativeDurations = 0;
+    let negativeDurations = 0;
+    let zeroDurations = 0;
     let unclassifiedModes = 0;
+    let missingAssetIds = 0;
     let totalCost = 0;
+    const issues = [];
 
     events.forEach(e => {
-      if (!e.end_time || isNaN(e.end_time.getTime())) missingEndDates++;
-      if (e.duration_hours <= 0) zeroOrNegativeDurations++;
+      if (!e.start_time) missingStartDates++;
+      if (!e.end_time) missingEndDates++;
+      if (e.has_negative_duration) negativeDurations++;
+      else if (e.start_time && e.end_time && e.duration_hours === 0) zeroDurations++;
       if (!e.failure_mode || e.failure_mode === "SIN_CLASIFICAR" || e.failure_mode === "UNKNOWN") unclassifiedModes++;
+      if (!e.asset_id || e.asset_id === "UNKNOWN") missingAssetIds++;
       totalCost += e.cost;
     });
 
+    if (negativeDurations > 0) {
+      issues.push({
+        severity: "ERROR",
+        description: `${negativeDurations} registro(s) con fecha de fin anterior al inicio (duración negativa). Excluidos del cálculo de MTTR.`,
+        remediation: "Verificá el orden de failure_start y failure_end en las órdenes afectadas."
+      });
+    }
+    if (missingStartDates > 0) {
+      issues.push({
+        severity: "ERROR",
+        description: `${missingStartDates} registro(s) sin fecha de inicio válida.`,
+        remediation: "Completá failure_start con formato ISO (YYYY-MM-DD HH:MM:SS)."
+      });
+    }
+    if (missingEndDates > 0) {
+      issues.push({
+        severity: "WARNING",
+        description: `${missingEndDates} registro(s) sin fecha de fin de reparación. Excluidos de MTTR.`,
+        remediation: "Registrá la puesta en servicio (failure_end) para calcular MTTR sin sesgo."
+      });
+    }
+    if (unclassifiedModes > 0) {
+      issues.push({
+        severity: "WARNING",
+        description: `${unclassifiedModes} evento(s) sin modo de falla clasificado (vacío o UNKNOWN).`,
+        remediation: "Asigná códigos de modo de falla según taxonomía ISO 14224."
+      });
+    }
+    if (missingAssetIds > 0) {
+      issues.push({
+        severity: "ERROR",
+        description: `${missingAssetIds} registro(s) sin identificador de activo.`,
+        remediation: "Completá la columna equipment/activo antes de analizar por equipo."
+      });
+    }
+
+    const validRecords = events.length - missingStartDates - missingAssetIds;
+    const timestampCompleteness = events.length > 0 ? ((events.length - missingStartDates) / events.length) * 100 : 0;
+    const modeCompleteness = events.length > 0 ? ((events.length - unclassifiedModes) / events.length) * 100 : 0;
+
     return {
       totalRecords: events.length,
+      validRecords: Math.max(0, validRecords),
+      missingStartDates,
       missingEndDates,
-      zeroOrNegativeDurations,
+      negativeDurations,
+      zeroOrNegativeDurations: negativeDurations + zeroDurations,
       unclassifiedModes,
+      missingAssetIds,
+      timestampCompleteness,
+      modeCompleteness,
       totalCost,
-      isClean: missingEndDates === 0 && zeroOrNegativeDurations === 0
+      issues,
+      isClean: issues.filter(i => i.severity === "ERROR").length === 0 && missingEndDates === 0
     };
   }
 
   /**
-   * Reconstruct Asset Timelines: Calculate uptime and downtime
+   * Reconstruye la línea de tiempo por activo sobre la ventana calendario común del dataset.
    */
   static reconstructTimelines(events, customWindowHours = null) {
     const timelines = {};
     const validDates = events.flatMap(e => [e.start_time, e.end_time].filter(d => d && !isNaN(d.getTime())));
     if (validDates.length === 0) return timelines;
 
-    let minDate = new Date(Math.min(...validDates.map(d => d.getTime())));
-    let maxDate = new Date(Math.max(...validDates.map(d => d.getTime())));
-
+    const minDate = new Date(Math.min(...validDates.map(d => d.getTime())));
+    const maxDate = new Date(Math.max(...validDates.map(d => d.getTime())));
     const totalWindowHours = customWindowHours || Math.max(1, (maxDate.getTime() - minDate.getTime()) / (1000 * 3600));
 
-    // Group events by asset
     const byAsset = {};
     events.forEach(e => {
       if (!byAsset[e.asset_id]) byAsset[e.asset_id] = [];
       byAsset[e.asset_id].push(e);
     });
 
-    Object.keys(byAsset).forEach(assetId => {
+    Object.keys(byAsset).sort().forEach(assetId => {
       const assetEvents = byAsset[assetId];
-      const downtimeHours = assetEvents.reduce((acc, e) => acc + e.duration_hours, 0);
+      // Solo duraciones válidas no negativas contribuyen al downtime; negativas se auditan como excluidas
+      const downtimeHours = assetEvents.reduce((acc, e) => acc + (e.has_negative_duration ? 0 : e.duration_hours), 0);
       const uptimeHours = Math.max(0, totalWindowHours - downtimeHours);
 
       timelines[assetId] = {
         asset_id: assetId,
+        windowStart: minDate,
+        windowEnd: maxDate,
         totalWindowHours,
         downtimeHours,
         uptimeHours,
@@ -166,38 +240,40 @@ class ReliabilityEngine {
   }
 
   /**
-   * Calculate ISO 14224 / SMRP standard metrics for an asset
+   * Calcula métricas ISO 14224 / SMRP para un activo.
+   * No fabrica Performance ni Quality para OEE si no fueron provistos por el usuario.
    */
-  static calculateMetrics(timeline, assetEvents) {
+  static calculateMetrics(timeline, assetEvents, oeeInputs = null) {
     const uptime = timeline.uptimeHours;
     const downtime = timeline.downtimeHours;
     const totalTime = uptime + downtime;
 
-    // Failures: CORRECTIVE maintenance events
     const failures = assetEvents.filter(e => e.maintenance_type === "CORRECTIVE" || e.maintenance_type === "FAILED");
     const numFailures = failures.length;
 
-    // Repairs with valid end time
-    const validRepairs = failures.filter(e => e.duration_hours > 0);
+    const validRepairs = failures.filter(e => e.end_time && !e.has_negative_duration && e.duration_hours > 0);
+    const excludedRepairs = failures.filter(e => !e.end_time || e.has_negative_duration || e.duration_hours <= 0);
     const numValidRepairs = validRepairs.length;
     const totalRepairHours = validRepairs.reduce((acc, e) => acc + e.duration_hours, 0);
 
-    // 1. Availability A (%)
-    const availability = totalTime > 0 ? (uptime / totalTime) * 100 : 0;
+    const availability = totalTime > 0 ? (uptime / totalTime) * 100 : null;
+    const mtbf = (uptime > 0 && numFailures > 0) ? (uptime / numFailures) : null;
+    const mttr = numValidRepairs > 0 ? (totalRepairHours / numValidRepairs) : null;
+    const failureRate = (mtbf !== null && mtbf > 0) ? (1 / mtbf) : null;
 
-    // 2. MTBF (hours)
-    const mtbf = numFailures > 0 ? uptime / numFailures : (uptime > 0 ? uptime : 0);
+    let performance = null;
+    let quality = null;
+    let oee = null;
+    let oeeStatus = "availability_only";
 
-    // 3. MTTR (hours)
-    const mttr = numValidRepairs > 0 ? totalRepairHours / numValidRepairs : 0;
-
-    // 4. Failure rate lambda (1/hours)
-    const failureRate = mtbf > 0 ? 1 / mtbf : 0;
-
-    // 5. OEE (Overall Equipment Effectiveness)
-    const performance = 0.95; // 95% nominal performance
-    const quality = 0.98;     // 98% nominal quality
-    const oee = (availability / 100) * performance * quality * 100;
+    if (oeeInputs && typeof oeeInputs.performance === "number" && typeof oeeInputs.quality === "number") {
+      performance = oeeInputs.performance;
+      quality = oeeInputs.quality;
+      if (availability !== null) {
+        oee = (availability / 100) * performance * quality * 100;
+        oeeStatus = "complete";
+      }
+    }
 
     return {
       asset_id: timeline.asset_id,
@@ -206,81 +282,155 @@ class ReliabilityEngine {
       mttr,
       failureRate,
       oee,
+      oeeStatus,
+      performance,
+      quality,
       uptime,
       downtime,
+      totalTime,
       numFailures,
       numValidRepairs,
+      excludedRepairsCount: excludedRepairs.length,
+      excludedWorkOrders: excludedRepairs.map(e => e.work_order),
+      includedWorkOrders: failures.map(e => e.work_order),
       totalRepairHours,
       totalCost: assetEvents.reduce((acc, e) => acc + e.cost, 0)
     };
   }
 
   /**
-   * Generate step-by-step mathematical breakdown for "Explain Mode"
+   * Desglose auditable paso a paso ("Modo Explicación") para cualquier métrica.
    */
   static explainMetric(metricName, metricData, timeline) {
-    if (metricName.toUpperCase() === "MTBF") {
+    const key = String(metricName || "").toUpperCase();
+    const wStart = timeline.windowStart ? timeline.windowStart.toISOString().slice(0, 10) : "N/D";
+    const wEnd = timeline.windowEnd ? timeline.windowEnd.toISOString().slice(0, 10) : "N/D";
+    const sampleWOs = metricData.includedWorkOrders.slice(0, 8).join(", ") +
+      (metricData.includedWorkOrders.length > 8 ? ` (+${metricData.includedWorkOrders.length - 8} más)` : "");
+
+    if (key === "MTBF") {
+      const steps = [
+        `Período calendario analizado: ${wStart} a ${wEnd} (${timeline.totalWindowHours.toFixed(1)} h).`,
+        `Tiempo acumulado fuera de servicio (Downtime válido): ${metricData.downtime.toFixed(1)} h.`,
+        `Tiempo neto de operación estimado (Uptime): ${timeline.totalWindowHours.toFixed(1)} − ${metricData.downtime.toFixed(1)} = ${metricData.uptime.toFixed(1)} h.`,
+        `Eventos correctivos contabilizados como fallas (N): ${metricData.numFailures}.`,
+        metricData.mtbf !== null
+          ? `Resultado: ${metricData.uptime.toFixed(1)} h / ${metricData.numFailures} = ${metricData.mtbf.toFixed(2)} h (λ = ${metricData.failureRate.toExponential(3)} fallas/h).`
+          : "Resultado: N/D (sin fallas registradas o sin tiempo operativo positivo)."
+      ];
       return {
-        metric: "MTBF (Mean Time Between Failures)",
-        equation: "MTBF = Tiempo Total de Operación (Uptime) / Cantidad de Fallas",
-        steps: [
-          `1. Ventana total de análisis: ${timeline.totalWindowHours.toFixed(1)} horas.`,
-          `2. Tiempo total fuera de servicio (Downtime acumulado): ${metricData.downtime.toFixed(1)} horas.`,
-          `3. Tiempo neto de operación (Uptime): ${metricData.uptime.toFixed(1)} h = ${timeline.totalWindowHours.toFixed(1)} h - ${metricData.downtime.toFixed(1)} h.`,
-          `4. Conteo de órdenes correctivas clasificadas como fallas: ${metricData.numFailures} eventos.`,
-          `5. MTBF = ${metricData.uptime.toFixed(1)} / ${metricData.numFailures} = ${metricData.mtbf.toFixed(1)} horas.`
-        ],
-        interpretation: `En promedio, este activo opera ${metricData.mtbf.toFixed(1)} horas de forma ininterrumpida antes de sufrir una parada no programada.`
-      };
-    } else if (metricName.toUpperCase() === "MTTR") {
-      return {
-        metric: "MTTR (Mean Time To Repair)",
-        equation: "MTTR = Tiempo Total de Reparación / Cantidad de Reparaciones Válidas",
-        steps: [
-          `1. Reparaciones con fecha de inicio y fin válidas: ${metricData.numValidRepairs} de ${metricData.numFailures} fallas.`,
-          `2. Suma de horas efectivas de trabajo de mantenimiento: ${metricData.totalRepairHours.toFixed(1)} horas.`,
-          `3. MTTR = ${metricData.totalRepairHours.toFixed(1)} / ${metricData.numValidRepairs} = ${metricData.mttr.toFixed(1)} horas.`
-        ],
-        interpretation: `El equipo de mantenimiento demora un promedio de ${metricData.mttr.toFixed(1)} horas (incluyendo diagnóstico, recambio de piezas y puesta en marcha) en restituir el equipo al estado operativo.`
-      };
-    } else if (metricName.toUpperCase() === "AVAILABILITY") {
-      return {
-        metric: "Disponibilidad Técnica Inherente (Availability)",
-        equation: "A = Uptime / (Uptime + Downtime) × 100%",
-        steps: [
-          `1. Horas operando satisfactoriamente (Uptime): ${metricData.uptime.toFixed(1)} horas.`,
-          `2. Horas en estado de falla o reparación (Downtime): ${metricData.downtime.toFixed(1)} horas.`,
-          `3. Denominador (Tiempo total calendario): ${(metricData.uptime + metricData.downtime).toFixed(1)} horas.`,
-          `4. Disponibilidad = (${metricData.uptime.toFixed(1)} / ${(metricData.uptime + metricData.downtime).toFixed(1)}) × 100% = ${metricData.availability.toFixed(2)}%.`
-        ],
-        interpretation: `Existe un ${metricData.availability.toFixed(2)}% de probabilidad de que el equipo esté disponible para operar cuando producción lo requiera.`
-      };
-    } else if (metricName.toUpperCase() === "OEE") {
-      return {
-        metric: "OEE (Overall Equipment Effectiveness)",
-        equation: "OEE = Disponibilidad × Rendimiento × Calidad",
-        steps: [
-          `1. Factor de Disponibilidad: ${metricData.availability.toFixed(2)}% (${(metricData.availability / 100).toFixed(4)}).`,
-          `2. Factor de Rendimiento (Performance estándar): 95.0% (0.9500).`,
-          `3. Factor de Calidad (Quality estándar sin defectos): 98.0% (0.9800).`,
-          `4. OEE = ${(metricData.availability / 100).toFixed(4)} × 0.9500 × 0.9800 × 100 = ${metricData.oee.toFixed(2)}%.`
-        ],
-        interpretation: `Mide la productividad global del activo considerando pérdidas por paradas de máquina, microparadas de velocidad y piezas defectuosas.`
+        metric: `MTBF — ${metricData.asset_id}`,
+        definition: "Tiempo medio de operación entre fallas reparables (ISO 14224).",
+        equation: "MTBF = Uptime / N_fallas",
+        steps,
+        exclusions: metricData.excludedRepairsCount > 0
+          ? `${metricData.excludedRepairsCount} evento(s) con fin faltante o duración negativa (${metricData.excludedWorkOrders.join(", ")}) siguen contando como falla en N pero no aportan duración inválida al downtime.`
+          : "Sin exclusiones de eventos correctivos en esta ventana.",
+        records: sampleWOs || "Ninguna orden registrada.",
+        interpretation: metricData.mtbf !== null
+          ? `Con base en el historial calendario disponible, el activo acumula un promedio de ${metricData.mtbf.toFixed(1)} h entre paradas correctivas. Supuesto: operación continua fuera de los intervalos de parada registrados (si el equipo trabaja por turnos, el MTBF operativo real será proporcionalmente menor).`
+          : "No hay suficientes fallas o tiempo operativo positivo para estimar el MTBF."
       };
     }
+
+    if (key === "MTTR") {
+      const steps = [
+        `Órdenes correctivas del activo: ${metricData.numFailures}.`,
+        `Reparaciones con inicio y fin válidos (duración > 0): ${metricData.numValidRepairs}.`,
+        `Excluidas por fecha faltante o duración ≤ 0: ${metricData.excludedRepairsCount}.`,
+        `Suma de horas efectivas de reparación: ${metricData.totalRepairHours.toFixed(2)} h.`,
+        metricData.mttr !== null
+          ? `Resultado: ${metricData.totalRepairHours.toFixed(2)} h / ${metricData.numValidRepairs} = ${metricData.mttr.toFixed(2)} h.`
+          : "Resultado: N/D (no existen reparaciones con duración válida)."
+      ];
+      return {
+        metric: `MTTR — ${metricData.asset_id}`,
+        definition: "Tiempo medio requerido para restituir el activo fallado al estado operativo.",
+        equation: "MTTR = Σ t_reparación / N_reparaciones_válidas",
+        steps,
+        exclusions: metricData.excludedRepairsCount > 0
+          ? `Excluidas del denominador y numerador: ${metricData.excludedWorkOrders.join(", ")}.`
+          : "Todas las órdenes correctivas tienen duración válida y fueron incluidas.",
+        records: sampleWOs || "Ninguna orden registrada.",
+        interpretation: metricData.mttr !== null
+          ? `Cada intervención correctiva válida demoró en promedio ${metricData.mttr.toFixed(2)} h desde el inicio de falla hasta la devolución a servicio.`
+          : "No puede calcularse el MTTR porque no hay registros con fecha de devolución a servicio válida."
+      };
+    }
+
+    if (key === "AVAILABILITY") {
+      const steps = [
+        `Período calendario: ${wStart} a ${wEnd}.`,
+        `Tiempo operativo estimado (Uptime): ${metricData.uptime.toFixed(1)} h.`,
+        `Tiempo fuera de servicio válido (Downtime): ${metricData.downtime.toFixed(1)} h.`,
+        `Tiempo base total (Uptime + Downtime): ${metricData.totalTime.toFixed(1)} h.`,
+        metricData.availability !== null
+          ? `Resultado: (${metricData.uptime.toFixed(1)} / ${metricData.totalTime.toFixed(1)}) × 100 = ${metricData.availability.toFixed(2)}%.`
+          : "Resultado: N/D (tiempo base igual a cero)."
+      ];
+      return {
+        metric: `Disponibilidad (A) — ${metricData.asset_id}`,
+        definition: "Fracción del tiempo base en la que el activo permanece disponible para operar.",
+        equation: "A = [ Uptime / (Uptime + Downtime) ] × 100%",
+        steps,
+        exclusions: metricData.excludedRepairsCount > 0
+          ? `Las duraciones negativas o nulas (${metricData.excludedWorkOrders.join(", ")}) no se sumaron al downtime; revisá la pestaña de Datos para corregir los timestamps.`
+          : "No se excluyeron paradas programadas porque el dataset no incluye paradas planificadas.",
+        records: sampleWOs || "Ninguna orden registrada.",
+        interpretation: metricData.availability !== null
+          ? `El activo registró una disponibilidad basada en paradas de ${metricData.availability.toFixed(2)}% sobre el período calendario analizado.`
+          : "No es posible calcular disponibilidad sin un horizonte de tiempo positivo."
+      };
+    }
+
+    if (key === "OEE") {
+      if (metricData.oeeStatus !== "complete") {
+        return {
+          metric: `OEE — ${metricData.asset_id}`,
+          definition: "Efectividad global del equipo (Overall Equipment Effectiveness).",
+          equation: "OEE = Disponibilidad × Rendimiento × Calidad",
+          steps: [
+            `Disponibilidad calculada a partir de registros de mantenimiento: ${metricData.availability !== null ? metricData.availability.toFixed(2) + "%" : "N/D"}.`,
+            "Rendimiento (Performance): NO INFORMADO en el dataset de mantenimiento.",
+            "Calidad (Quality): NO INFORMADO en el dataset de mantenimiento.",
+            "Por integridad de cálculo, no se fabrican valores nominales por defecto. Solo el factor de Disponibilidad es calculable hasta ingresar P y Q."
+          ],
+          exclusions: "Sin datos de producción (velocidad real vs. nominal y tasa de piezas conformes).",
+          records: "Ingresá Rendimiento (%) y Calidad (%) en los controles opcionales de la ficha si disponés de datos reales de producción.",
+          interpretation: "Cuando únicamente existen registros de mantenimiento, reportar un OEE completo inventando P y Q distorsiona el diagnóstico. Usá Disponibilidad o cargá los factores medidos en planta."
+        };
+      }
+      return {
+        metric: `OEE — ${metricData.asset_id}`,
+        definition: "Efectividad global del equipo combinando disponibilidad medida y factores de producción provistos por el usuario.",
+        equation: "OEE = Disponibilidad × Rendimiento × Calidad",
+        steps: [
+          `Disponibilidad (A, medida de registros): ${metricData.availability.toFixed(2)}% (${(metricData.availability / 100).toFixed(4)}).`,
+          `Rendimiento (P, ingresado por el usuario): ${(metricData.performance * 100).toFixed(1)}% (${metricData.performance.toFixed(4)}).`,
+          `Calidad (Q, ingresada por el usuario): ${(metricData.quality * 100).toFixed(1)}% (${metricData.quality.toFixed(4)}).`,
+          `Resultado: ${(metricData.availability / 100).toFixed(4)} × ${metricData.performance.toFixed(4)} × ${metricData.quality.toFixed(4)} × 100 = ${metricData.oee.toFixed(2)}%.`
+        ],
+        exclusions: "Rendimiento y Calidad provienen de parámetros manuales, no de registros de producción importados.",
+        records: sampleWOs || "Ninguna orden registrada.",
+        interpretation: `Con los factores P y Q informados, el OEE resultante es ${metricData.oee.toFixed(2)}%.`
+      };
+    }
+
     return null;
   }
 
   /**
-   * 2-Parameter Weibull Distribution Analysis: Beta (Shape) & Eta (Scale)
+   * Ajuste de distribución de Weibull de 2 parámetros mediante rangos medianos de Bernard.
    */
   static analyzeWeibull(assetEvents) {
-    // Sort events chronologically to extract Time Between Failures (TBF / TTF)
-    const sorted = [...assetEvents].sort((a, b) => a.start_time.getTime() - b.start_time.getTime());
+    const validEvents = assetEvents.filter(e => e.start_time && !isNaN(e.start_time.getTime()));
+    const sorted = [...validEvents].sort((a, b) => a.start_time.getTime() - b.start_time.getTime());
     const ttfs = [];
 
     for (let i = 1; i < sorted.length; i++) {
-      const prevEnd = sorted[i - 1].end_time || sorted[i - 1].start_time;
+      const prevEnd = (!sorted[i - 1].has_negative_duration && sorted[i - 1].end_time)
+        ? sorted[i - 1].end_time
+        : sorted[i - 1].start_time;
       const currStart = sorted[i].start_time;
       const diffHours = (currStart.getTime() - prevEnd.getTime()) / (1000 * 3600);
       if (diffHours > 0) {
@@ -292,16 +442,13 @@ class ReliabilityEngine {
       return {
         hasData: false,
         sampleSize: ttfs.length,
-        warning: `Muestra insuficiente (${ttfs.length} fallas consecutivas). Se requieren al menos 3 a 5 fallas para ajustar Weibull.`
+        warning: `Muestra insuficiente (${ttfs.length} intervalos positivos entre fallas). El ajuste Weibull no es estadísticamente confiable con menos de 3 eventos (se recomiendan al menos 10 para inferencia sólida).`
       };
     }
 
-    // Sort TTFs in ascending order: t_(1) <= t_(2) <= ... <= t_(n)
     ttfs.sort((a, b) => a - b);
     const n = ttfs.length;
 
-    // Bernard median ranks: F(i) = (i - 0.3) / (n + 0.4)
-    // Linear coordinates: x_i = ln(t_i), y_i = ln(ln(1 / (1 - F_i)))
     const xs = [];
     const ys = [];
     const points = [];
@@ -317,28 +464,31 @@ class ReliabilityEngine {
       points.push({ rank, t, f, x, y });
     }
 
-    // Linear fit: y = beta * x - beta * ln(eta)
-    // => beta = slope, intercept = -beta * ln(eta) => ln(eta) = -intercept / beta => eta = exp(-intercept / beta)
     const fit = MathUtils.linearFit(xs, ys);
     const beta = fit.m;
     const intercept = fit.b;
     const eta = beta > 0 ? Math.exp(-intercept / beta) : ttfs[Math.floor(n * 0.632)];
-
-    // Theoretical MTTF = eta * Gamma(1 + 1/beta)
     const mttf = beta > 0 ? eta * MathUtils.gamma(1 + 1 / beta) : eta;
 
-    // Physical Interpretation according to the Bathtub Curve
+    const warnings = [];
+    if (n < 10) {
+      warnings.push(`Tamaño de muestra reducido (n = ${n}). La incertidumbre en β y η es alta; interpretá los resultados con cautela.`);
+    }
+    if (fit.r2 < 0.85) {
+      warnings.push(`Ajuste lineal moderado o bajo (R² = ${fit.r2.toFixed(3)}). Es posible que coexistan múltiples modos de falla mezclados en el mismo activo.`);
+    }
+
     let interpretation = "";
     let regime = "";
     if (beta < 0.95) {
-      regime = "Fallas Tempranas (Mortalidad Infantil)";
-      interpretation = "β < 0.95: Tasa de falla decreciente h(t). Compatible con fallas de arranque, defectos de fabricación, montaje incorrecto o componentes nuevos defectuosos. Las tareas de mantenimiento preventivo son ineficaces o perjudiciales.";
+      regime = "Tasa decreciente (β < 0,95)";
+      interpretation = "Compatible con comportamiento de mortalidad infantil o fallas tempranas (defectos de montaje, puesta en marcha o reparaciones defectuosas). El reemplazo preventivo a intervalo fijo no reduce la tasa de falla.";
     } else if (beta >= 0.95 && beta <= 1.05) {
-      regime = "Fallas Aleatorias (Vida Útil Normal)";
-      interpretation = "β ≈ 1.0: Tasa de falla constante h(t) = λ. Las fallas ocurren por eventos operacionales impredecibles (golpes de ariete, sobrecargas, cortes de energía). El mantenimiento preventivo sistemático por tiempo NO reduce la probabilidad de falla.";
+      regime = "Tasa aproximadamente constante (β ≈ 1)";
+      interpretation = "Compatible con fallas aleatorias (tasa de riesgo constante). La edad operativa no explica la ocurrencia de falla; conviene priorizar monitoreo de condición o análisis de causas externas antes que reemplazos por horas.";
     } else {
-      regime = "Zona de Desgaste (Envejecimiento / Fatiga)";
-      interpretation = "β > 1.05: Tasa de falla creciente h(t). Desgaste predecible por fricción, cavitación o fatiga de materiales. Este activo se beneficia DIRECTAMENTE de una política de reemplazo preventivo a intervalos óptimos.";
+      regime = "Tasa creciente (β > 1,05)";
+      interpretation = "Compatible con comportamiento de desgaste, fatiga o envejecimiento progresivo. En esta región una política de reemplazo preventivo por edad puede reducir el costo esperado si el costo correctivo supera suficientemente al preventivo.";
     }
 
     return {
@@ -350,13 +500,14 @@ class ReliabilityEngine {
       r2: fit.r2,
       regime,
       interpretation,
+      warnings,
       points,
       ttfs
     };
   }
 
   /**
-   * Maintenance Policy Evaluation: Run-to-Failure vs Preventive Maintenance
+   * Evalúa Run-to-Failure frente a reemplazo preventivo por edad (Age Replacement Policy).
    */
   static evaluateMaintenancePolicy(weibullResult, costPM = 500, costCM = 3500) {
     if (!weibullResult || !weibullResult.hasData) return null;
@@ -364,14 +515,12 @@ class ReliabilityEngine {
     const beta = weibullResult.beta;
     const eta = weibullResult.eta;
     const mttf = weibullResult.mttf;
-
-    // Cost rate of Run-to-Failure: C_rtf = Cost_CM / MTTF
     const costRtfRate = mttf > 0 ? costCM / mttf : 0;
 
     if (beta <= 1.0) {
       return {
-        policyRecommended: "Run to Failure (Operar hasta la Falla)",
-        reason: "Como el factor de forma β ≤ 1.0, la probabilidad de falla no aumenta con la edad. Reemplazar el componente preventivamente sólo introduce riesgos de mortalidad infantil sin reducir costos.",
+        policyRecommended: "Operar hasta la falla (Run-to-Failure) o monitoreo de condición",
+        reason: `Con β = ${beta.toFixed(3)} ≤ 1,0 la tasa de falla no crece con la edad operativa. Reemplazar preventivamente por horas no reduce el costo esperado.`,
         costRtfRate,
         costOptimalPmRate: costRtfRate,
         optimalIntervalTp: 0,
@@ -380,8 +529,18 @@ class ReliabilityEngine {
       };
     }
 
-    // Grid search for optimal age replacement interval Tp:
-    // C(tp) = [Cost_PM * R(tp) + Cost_CM * F(tp)] / Integral_0^tp R(t) dt
+    if (costPM >= costCM) {
+      return {
+        policyRecommended: "Operar hasta la falla (Run-to-Failure)",
+        reason: `El costo preventivo (${costPM}) es igual o superior al costo correctivo (${costCM}). Económicamente no existe un intervalo preventivo que reduzca el costo horario esperado.`,
+        costRtfRate,
+        costOptimalPmRate: costRtfRate,
+        optimalIntervalTp: 0,
+        costSavingsPct: 0,
+        costCurve: []
+      };
+    }
+
     const steps = 150;
     const tMin = eta * 0.05;
     const tMax = eta * 2.5;
@@ -391,16 +550,11 @@ class ReliabilityEngine {
 
     for (let i = 0; i < steps; i++) {
       const tp = tMin + (i / (steps - 1)) * (tMax - tMin);
-      
-      // Reliability and CDF at tp
       const z = Math.pow(tp / eta, beta);
       const rTp = Math.exp(-z);
       const fTp = 1 - rTp;
-
-      // Expected cycle cost
       const cycleCost = costPM * rTp + costCM * fTp;
 
-      // Numerical integration of R(t) from 0 to tp (expected cycle duration)
       const subSteps = 60;
       const subXs = [];
       const subYs = [];
@@ -410,10 +564,9 @@ class ReliabilityEngine {
         subYs.push(Math.exp(-Math.pow(t / eta, beta)));
       }
       const cycleDuration = MathUtils.trapezoid(subXs, subYs);
-
       const rate = cycleDuration > 0 ? cycleCost / cycleDuration : Infinity;
-      costCurve.push({ tp, rate, rTp, fTp });
 
+      costCurve.push({ tp, rate, rTp, fTp });
       if (rate < bestRate) {
         bestRate = rate;
         bestTp = tp;
@@ -422,9 +575,21 @@ class ReliabilityEngine {
 
     const savingsPct = costRtfRate > 0 ? ((costRtfRate - bestRate) / costRtfRate) * 100 : 0;
 
+    if (savingsPct <= 0.1) {
+      return {
+        policyRecommended: "Operar hasta la falla (sin ahorro neto significativo)",
+        reason: `Para β = ${beta.toFixed(2)} y la relación de costos C_CM / C_PM = ${(costCM / costPM).toFixed(2)}, el reemplazo preventivo por edad no mejora de forma relevante el costo horario respecto a operar hasta la falla.`,
+        costRtfRate,
+        costOptimalPmRate: bestRate,
+        optimalIntervalTp: bestTp,
+        costSavingsPct: Math.max(0, savingsPct),
+        costCurve
+      };
+    }
+
     return {
-      policyRecommended: "Reemplazo Preventivo por Edad (Optimal Age Replacement)",
-      reason: `Debido al desgaste acelerado (β = ${beta.toFixed(2)}), planificar el cambio preventivo cada ${bestTp.toFixed(0)} horas de operación minimiza el costo total y reduce las paradas catastróficas.`,
+      policyRecommended: "Reemplazo preventivo por edad (Age Replacement)",
+      reason: `Con β = ${beta.toFixed(2)} y relación C_CM / C_PM = ${(costCM / costPM).toFixed(2)}, reemplazar preventivamente cerca de ${bestTp.toFixed(0)} h minimiza el costo esperado por hora de operación (bajo supuesto de renovación completa del componente).`,
       costRtfRate,
       costOptimalPmRate: bestRate,
       optimalIntervalTp: bestTp,
@@ -434,10 +599,12 @@ class ReliabilityEngine {
   }
 
   /**
-   * Identify Bad Actors (Critical Assets) using Weighted Composite Score
+   * Ranking de activos críticos (Bad Actors) con pesos configurables.
    */
   static identifyBadActors(events, timelines, weights = { freq: 0.3, dt: 0.4, cost: 0.2, chronicity: 0.1 }) {
     const assetStats = {};
+    const totalFailuresAll = events.filter(e => e.maintenance_type === "CORRECTIVE" || e.maintenance_type === "FAILED").length;
+    const totalDowntimeAll = Object.values(timelines).reduce((acc, tl) => acc + tl.downtimeHours, 0);
 
     Object.keys(timelines).forEach(assetId => {
       const tl = timelines[assetId];
@@ -447,8 +614,6 @@ class ReliabilityEngine {
       const freq = failures.length;
       const dt = tl.downtimeHours;
       const cost = assetEvents.reduce((acc, e) => acc + e.cost, 0);
-
-      // Chronicity: count unique modes vs total failures
       const modes = new Set(failures.map(e => e.failure_mode).filter(Boolean));
       const chronicity = modes.size > 0 ? freq / modes.size : (freq > 0 ? 1 : 0);
 
@@ -458,6 +623,7 @@ class ReliabilityEngine {
     const assets = Object.keys(assetStats);
     if (assets.length === 0) return [];
 
+    const wSum = (weights.freq + weights.dt + weights.cost + weights.chronicity) || 1;
     const maxFreq = Math.max(...assets.map(a => assetStats[a].freq), 1);
     const maxDt = Math.max(...assets.map(a => assetStats[a].dt), 1);
     const maxCost = Math.max(...assets.map(a => assetStats[a].cost), 1);
@@ -465,23 +631,20 @@ class ReliabilityEngine {
 
     const scores = assets.map(assetId => {
       const s = assetStats[assetId];
-      const nFreq = s.freq / maxFreq;
-      const nDt = s.dt / maxDt;
-      const nCost = s.cost / maxCost;
-      const nChr = s.chronicity / maxChr;
-
       const compositeScore = (
-        nFreq * weights.freq +
-        nDt * weights.dt +
-        nCost * weights.cost +
-        nChr * weights.chronicity
-      );
+        (s.freq / maxFreq) * weights.freq +
+        (s.dt / maxDt) * weights.dt +
+        (s.cost / maxCost) * weights.cost +
+        (s.chronicity / maxChr) * weights.chronicity
+      ) / wSum;
 
       return {
         asset_id: assetId,
         compositeScore,
         failureFrequency: s.freq,
+        failureSharePct: totalFailuresAll > 0 ? (s.freq / totalFailuresAll) * 100 : 0,
         downtimeHours: s.dt,
+        downtimeSharePct: totalDowntimeAll > 0 ? (s.dt / totalDowntimeAll) * 100 : 0,
         maintenanceCost: s.cost,
         chronicityIndex: s.chronicity
       };
@@ -491,9 +654,7 @@ class ReliabilityEngine {
   }
 
   /**
-   * Pareto Analysis (80/20 Rule)
-   * dimension: "asset_id" | "failure_mode" | "maintenance_type"
-   * metric: "downtime_hours" | "cost" | "event_count"
+   * Análisis de Pareto 80/20.
    */
   static analyzePareto(events, dimension = "asset_id", metric = "downtime_hours") {
     const groups = {};
@@ -501,7 +662,7 @@ class ReliabilityEngine {
     events.forEach(e => {
       const key = e[dimension] || "SIN_CLASIFICAR";
       let val = 0;
-      if (metric === "downtime_hours") val = e.duration_hours;
+      if (metric === "downtime_hours") val = e.has_negative_duration ? 0 : e.duration_hours;
       else if (metric === "cost") val = e.cost;
       else if (metric === "event_count") val = 1;
 
@@ -525,20 +686,16 @@ class ReliabilityEngine {
       };
     });
 
-    return {
-      dimension,
-      metric,
-      total,
-      items
-    };
+    return { dimension, metric, total, items };
   }
 
   /**
-   * Detect Chronic Recurring Failures on the same equipment
+   * Detección de patrones de recurrencia y fallas crónicas por activo y modo de falla.
    */
   static detectChronicFailures(events, windowDays = 30) {
     const grouped = {};
     events.forEach(e => {
+      if (!e.start_time) return;
       if (!grouped[e.asset_id]) grouped[e.asset_id] = {};
       const mode = e.failure_mode || "SIN_CLASIFICAR";
       if (!grouped[e.asset_id][mode]) grouped[e.asset_id][mode] = [];
@@ -551,11 +708,17 @@ class ReliabilityEngine {
       Object.keys(grouped[assetId]).forEach(mode => {
         const modeEvents = grouped[assetId][mode].sort((a, b) => a.start_time.getTime() - b.start_time.getTime());
         if (modeEvents.length >= 2) {
-          // Check intervals between consecutive events
           let repeatsInWindow = 0;
+          let minIntervalDays = Infinity;
           for (let i = 1; i < modeEvents.length; i++) {
-            const daysDiff = (modeEvents[i].start_time.getTime() - modeEvents[i - 1].end_time.getTime()) / (1000 * 3600 * 24);
-            if (daysDiff <= windowDays) {
+            const prevRef = (!modeEvents[i - 1].has_negative_duration && modeEvents[i - 1].end_time)
+              ? modeEvents[i - 1].end_time
+              : modeEvents[i - 1].start_time;
+            const daysDiff = (modeEvents[i].start_time.getTime() - prevRef.getTime()) / (1000 * 3600 * 24);
+            if (daysDiff >= 0 && daysDiff < minIntervalDays) {
+              minIntervalDays = daysDiff;
+            }
+            if (daysDiff >= 0 && daysDiff <= windowDays) {
               repeatsInWindow++;
             }
           }
@@ -565,7 +728,8 @@ class ReliabilityEngine {
               failure_mode: mode,
               totalOccurrences: modeEvents.length,
               repeatsInWindow,
-              totalDowntime: modeEvents.reduce((acc, e) => acc + e.duration_hours, 0),
+              minIntervalDays: isFinite(minIntervalDays) ? minIntervalDays : null,
+              totalDowntime: modeEvents.reduce((acc, e) => acc + (e.has_negative_duration ? 0 : e.duration_hours), 0),
               totalCost: modeEvents.reduce((acc, e) => acc + e.cost, 0),
               events: modeEvents
             });
@@ -574,6 +738,6 @@ class ReliabilityEngine {
       });
     });
 
-    return chronicList.sort((a, b) => b.totalOccurrences - a.totalOccurrences);
+    return chronicList.sort((a, b) => b.repeatsInWindow - a.repeatsInWindow || b.totalOccurrences - a.totalOccurrences);
   }
 }

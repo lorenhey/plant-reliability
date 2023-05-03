@@ -1,70 +1,146 @@
 /**
- * plant-reliability - Web Application Controller
- * Handles UI interactions, reactive metrics recalculation, Weibull fitting,
- * policy optimization, Explain Mode drawer, and CLI terminal emulator.
+ * plant-reliability - Controlador de la interfaz web local
+ * Coordina tema Sistema/Claro/Oscuro, auditoría de calidad, métricas,
+ * Explain Mode, Weibull, políticas PM/RTF, Bad Actors, Pareto, fallas crónicas e importación CSV.
  */
 
-// Application State
+const THEME_STORAGE_KEY = "pr-theme";
+
 const appState = {
   rawEvents: DEMO_MAINTENANCE_EVENTS,
   events: [],
   timelines: {},
   metrics: {},
   selectedAsset: "P-101",
+  oeeInputs: null,
   weibull: null,
   policy: null,
   badActors: [],
   badActorWeights: { freq: 0.3, dt: 0.4, cost: 0.2, chronicity: 0.1 },
   paretoDim: "asset_id",
   paretoMetric: "downtime_hours",
-  chronicWindowDays: 30
+  chronicWindowDays: 30,
+  activeExplainMetric: null
 };
 
-// Initialize Application
 document.addEventListener("DOMContentLoaded", () => {
+  initThemeControls();
   initReliabilityApp();
 });
+
+function initThemeControls() {
+  let current = "system";
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark" || saved === "system") {
+      current = saved;
+    }
+  } catch (_) {}
+
+  applyTheme(current, false);
+
+  document.querySelectorAll("[data-theme-choice]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const choice = btn.getAttribute("data-theme-choice");
+      applyTheme(choice, true);
+    });
+  });
+
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => {
+      if ((document.documentElement.getAttribute("data-theme") || "system") === "system") {
+        renderActiveCharts();
+      }
+    };
+    if (mq.addEventListener) mq.addEventListener("change", onChange);
+    else if (mq.addListener) mq.addListener(onChange);
+  }
+}
+
+function applyTheme(choice, persist) {
+  const valid = choice === "light" || choice === "dark" ? choice : "system";
+  document.documentElement.setAttribute("data-theme", valid);
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, valid);
+    } catch (_) {}
+  }
+
+  document.querySelectorAll("[data-theme-choice]").forEach(btn => {
+    const isSelected = btn.getAttribute("data-theme-choice") === valid;
+    btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+  });
+
+  if (appState.events.length > 0) {
+    renderActiveCharts();
+  }
+}
 
 function initReliabilityApp() {
   processDataset(appState.rawEvents);
   setupNavigation();
   setupEventListeners();
-  setupCliTerminal();
-  window.addEventListener("resize", debounce(() => renderActiveCharts(), 200));
+  window.addEventListener("resize", debounce(() => renderActiveCharts(), 180));
+}
+
+function readOeeInputsFromDom() {
+  const pRaw = document.getElementById("inputOeePerf")?.value.trim();
+  const qRaw = document.getElementById("inputOeeQual")?.value.trim();
+  if (!pRaw || !qRaw) return null;
+  const p = Number(pRaw);
+  const q = Number(qRaw);
+  if (!isFinite(p) || !isFinite(q) || p < 0 || p > 100 || q < 0 || q > 100) return null;
+  return { performance: p / 100, quality: q / 100 };
 }
 
 function processDataset(rawList) {
+  appState.rawEvents = rawList;
   appState.events = ReliabilityEngine.processRawEvents(rawList);
   appState.timelines = ReliabilityEngine.reconstructTimelines(appState.events);
+  appState.oeeInputs = readOeeInputsFromDom();
 
-  // Calculate metrics for all assets
-  appState.metrics = {};
-  Object.keys(appState.timelines).forEach(assetId => {
-    const tl = appState.timelines[assetId];
-    appState.metrics[assetId] = ReliabilityEngine.calculateMetrics(tl, tl.events);
-  });
+  recalculateAllMetrics();
 
-  // Calculate Bad Actors
   appState.badActors = ReliabilityEngine.identifyBadActors(
     appState.events,
     appState.timelines,
     appState.badActorWeights
   );
 
-  // Set selected asset if not existing
   const assets = Object.keys(appState.timelines);
   if (!assets.includes(appState.selectedAsset) && assets.length > 0) {
     appState.selectedAsset = assets[0];
   }
 
-  // Populate UI dropdowns and tables
+  updateDatasetHeaderMeta();
   populateAssetSelectors();
   updateAssetView(appState.selectedAsset);
+  updateMetricsSummaryTable();
   updateBadActorsTable();
   updateParetoView();
   updateChronicTable();
   populateDataEditorTable();
   updateQualityCard();
+}
+
+function recalculateAllMetrics() {
+  appState.metrics = {};
+  Object.keys(appState.timelines).forEach(assetId => {
+    const tl = appState.timelines[assetId];
+    appState.metrics[assetId] = ReliabilityEngine.calculateMetrics(tl, tl.events, appState.oeeInputs);
+  });
+}
+
+function updateDatasetHeaderMeta() {
+  const anyTl = Object.values(appState.timelines)[0];
+  if (!anyTl) {
+    setElemText("datasetWindowMeta", "Sin registros válidos");
+    return;
+  }
+  const startStr = anyTl.windowStart.toISOString().slice(0, 10);
+  const endStr = anyTl.windowEnd.toISOString().slice(0, 10);
+  setElemText("datasetWindowMeta", `${appState.events.length} órdenes · ${startStr} a ${endStr}`);
 }
 
 function populateAssetSelectors() {
@@ -75,7 +151,7 @@ function populateAssetSelectors() {
       const opt = document.createElement("option");
       opt.value = assetId;
       const meta = EQUIPMENT_CATALOG[assetId];
-      opt.textContent = meta ? `${assetId} - ${meta.name}` : assetId;
+      opt.textContent = meta ? `${assetId} — ${meta.name}` : assetId;
       if (assetId === appState.selectedAsset) opt.selected = true;
       sel.appendChild(opt);
     });
@@ -84,63 +160,163 @@ function populateAssetSelectors() {
 
 function updateAssetView(assetId) {
   appState.selectedAsset = assetId;
+  document.querySelectorAll(".asset-select").forEach(sel => {
+    if (sel.value !== assetId) sel.value = assetId;
+  });
+
   const m = appState.metrics[assetId];
   const tl = appState.timelines[assetId];
   if (!m || !tl) return;
 
-  const meta = EQUIPMENT_CATALOG[assetId] || { name: assetId, type: "Equipo Industrial", area: "Planta", pm_cost: 500, cm_cost: 3500 };
+  const meta = EQUIPMENT_CATALOG[assetId] || {
+    name: `Activo ${assetId}`,
+    type: "Equipo industrial",
+    area: "Planta",
+    pm_cost: 500,
+    cm_cost: 3500
+  };
 
-  // Asset Info Header
   setElemText("activeAssetTag", assetId);
   setElemText("activeAssetName", meta.name);
-  setElemText("activeAssetType", `${meta.type} | Área: ${meta.area}`);
+  setElemText("activeAssetType", `${meta.type} · Área: ${meta.area}`);
 
-  // KPI Metrics
-  setElemText("kpiMtbf", `${ChartRenderer.fmt(m.mtbf, 1)} h`);
-  setElemText("kpiMttr", `${ChartRenderer.fmt(m.mttr, 1)} h`);
-  setElemText("kpiAvailability", `${m.availability.toFixed(2)}%`);
-  setElemText("kpiOee", `${m.oee.toFixed(2)}%`);
+  setElemText("kpiMtbf", m.mtbf !== null ? `${ChartRenderer.fmt(m.mtbf, 1)} h` : "N/D");
+  setElemText(
+    "kpiFailureRate",
+    m.failureRate !== null ? `λ = ${m.failureRate.toExponential(2)} fallas/h` : "Sin tasa estimable"
+  );
+
+  setElemText("kpiMttr", m.mttr !== null ? `${ChartRenderer.fmt(m.mttr, 1)} h` : "N/D");
+  setElemText(
+    "mttrSampleNote",
+    m.excludedRepairsCount > 0
+      ? `${m.numValidRepairs} válidas (${m.excludedRepairsCount} excluidas)`
+      : `${m.numValidRepairs} reparaciones válidas`
+  );
+
+  setElemText("kpiAvailability", m.availability !== null ? `${m.availability.toFixed(2)}%` : "N/D");
+
+  const aBadge = document.getElementById("badgeAvailability");
+  if (aBadge) {
+    if (m.availability === null) {
+      aBadge.className = "muted";
+      aBadge.textContent = "No calculable";
+    } else if (m.availability >= 95.0) {
+      aBadge.className = "tag-ok";
+      aBadge.textContent = "Alta (≥ 95 %)";
+    } else if (m.availability >= 90.0) {
+      aBadge.className = "tag-warn";
+      aBadge.textContent = "Moderada (90–95 %)";
+    } else {
+      aBadge.className = "tag-danger";
+      aBadge.textContent = "Baja (< 90 %)";
+    }
+  }
+
+  if (m.oeeStatus === "complete" && m.oee !== null) {
+    setElemText("kpiOee", `${m.oee.toFixed(2)}%`);
+    setElemText(
+      "oeeStatusNote",
+      `P = ${(m.performance * 100).toFixed(1)} %, Q = ${(m.quality * 100).toFixed(1)} % (ingresados)`
+    );
+  } else {
+    setElemText("kpiOee", "Solo A");
+    setElemText(
+      "oeeStatusNote",
+      m.availability !== null
+        ? `Sin datos de P y Q; solo Disponibilidad (${m.availability.toFixed(2)}%)`
+        : "Sin datos de A, P ni Q"
+    );
+  }
+
   setElemText("kpiFailures", `${m.numFailures}`);
   setElemText("kpiTotalDowntime", `${ChartRenderer.fmt(m.downtime, 1)} h`);
   setElemText("kpiTotalCost", `$${ChartRenderer.fmt(m.totalCost, 0)}`);
 
-  // Availability badge
-  const aBadge = document.getElementById("badgeAvailability");
-  if (aBadge) {
-    if (m.availability >= 95.0) {
-      aBadge.className = "compliance-badge pass";
-      aBadge.textContent = "Excelente (≥ 95%)";
-    } else if (m.availability >= 90.0) {
-      aBadge.className = "compliance-badge pass";
-      aBadge.textContent = "Aceptable (≥ 90%)";
-    } else {
-      aBadge.className = "compliance-badge fail";
-      aBadge.textContent = "Crítico (< 90%)";
-    }
+  // Actualizar costos sugeridos al cambiar de activo
+  const pmInput = document.getElementById("inputCostPm");
+  const cmInput = document.getElementById("inputCostCm");
+  if (pmInput && pmInput.dataset.asset !== assetId) {
+    pmInput.value = meta.pm_cost;
+    pmInput.dataset.asset = assetId;
+  }
+  if (cmInput && cmInput.dataset.asset !== assetId) {
+    cmInput.value = meta.cm_cost;
+    cmInput.dataset.asset = assetId;
   }
 
-  // Weibull Analysis for this asset
+  // Weibull
   appState.weibull = ReliabilityEngine.analyzeWeibull(tl.events);
   updateWeibullDOM(appState.weibull);
 
-  // Maintenance Policy Evaluation
-  const pmCost = Number(document.getElementById("inputCostPm")?.value) || meta.pm_cost;
-  const cmCost = Number(document.getElementById("inputCostCm")?.value) || meta.cm_cost;
+  // Política de mantenimiento
+  const pmCost = Number(pmInput?.value) || meta.pm_cost;
+  const cmCost = Number(cmInput?.value) || meta.cm_cost;
   appState.policy = ReliabilityEngine.evaluateMaintenancePolicy(appState.weibull, pmCost, cmCost);
   updatePolicyDOM(appState.policy);
 
-  // Render asset specific charts
+  // Si el panel de auditoría estaba abierto, actualizarlo con el nuevo activo
+  if (appState.activeExplainMetric) {
+    showExplainPanel(appState.activeExplainMetric);
+  }
+
+  highlightSelectedSummaryRow();
   renderActiveCharts();
 }
 
+function updateMetricsSummaryTable() {
+  const tbody = document.getElementById("metricsSummaryTableBody");
+  if (!tbody) return;
+
+  tbody.innerHTML = "";
+  const assetIds = Object.keys(appState.metrics).sort();
+  assetIds.forEach(assetId => {
+    const m = appState.metrics[assetId];
+    const meta = EQUIPMENT_CATALOG[assetId] || { name: `Activo ${assetId}`, area: "-" };
+    const tr = document.createElement("tr");
+    tr.dataset.assetRow = assetId;
+    if (assetId === appState.selectedAsset) tr.className = "row-selected";
+
+    tr.innerHTML = `
+      <td class="code-cell"><strong>${escapeHtml(assetId)}</strong></td>
+      <td>${escapeHtml(meta.name)}</td>
+      <td class="num">${m.availability !== null ? m.availability.toFixed(2) + "%" : "N/D"}</td>
+      <td class="num">${m.mtbf !== null ? ChartRenderer.fmt(m.mtbf, 1) : "N/D"}</td>
+      <td class="num">${m.mttr !== null ? ChartRenderer.fmt(m.mttr, 1) : "N/D"}</td>
+      <td class="num">${m.numFailures}</td>
+      <td class="num">${ChartRenderer.fmt(m.downtime, 1)}</td>
+      <td class="num">$${ChartRenderer.fmt(m.totalCost, 0)}</td>
+      <td><button type="button" class="btn-inline btn-select-asset" data-asset="${escapeHtml(assetId)}">Enfocar</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  tbody.querySelectorAll(".btn-select-asset").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const asset = btn.getAttribute("data-asset");
+      updateAssetView(asset);
+    });
+  });
+}
+
+function highlightSelectedSummaryRow() {
+  document.querySelectorAll("#metricsSummaryTableBody tr").forEach(tr => {
+    tr.classList.toggle("row-selected", tr.dataset.assetRow === appState.selectedAsset);
+  });
+}
+
 function updateWeibullDOM(w) {
+  const warnList = document.getElementById("weibullWarningsList");
+  if (warnList) warnList.innerHTML = "";
+
   if (!w || !w.hasData) {
-    setElemText("weibullBetaVal", "-");
-    setElemText("weibullEtaVal", "-");
-    setElemText("weibullMttfVal", "-");
-    setElemText("weibullR2Val", "-");
-    setElemText("weibullRegimeTitle", "Sin datos suficientes");
-    setElemText("weibullInterpretationText", w?.warning || "Se requieren más órdenes de trabajo para ajustar la distribución.");
+    setElemText("weibullBetaVal", "N/D");
+    setElemText("weibullEtaVal", "N/D");
+    setElemText("weibullMttfVal", "N/D");
+    setElemText("weibullR2Val", "N/D");
+    setElemText("weibullSampleVal", String(w?.sampleSize ?? 0));
+    setElemText("weibullRegimeTitle", "Muestra insuficiente");
+    setElemText("weibullInterpretationText", w?.warning || "Se requieren al menos 3 intervalos positivos entre fallas.");
     return;
   }
 
@@ -148,81 +324,76 @@ function updateWeibullDOM(w) {
   setElemText("weibullEtaVal", `${ChartRenderer.fmt(w.eta, 0)} h`);
   setElemText("weibullMttfVal", `${ChartRenderer.fmt(w.mttf, 0)} h`);
   setElemText("weibullR2Val", w.r2.toFixed(3));
+  setElemText("weibullSampleVal", String(w.sampleSize));
   setElemText("weibullRegimeTitle", w.regime);
   setElemText("weibullInterpretationText", w.interpretation);
 
-  // Regime badge styling
-  const badge = document.getElementById("badgeWeibullRegime");
-  if (badge) {
-    if (w.beta > 1.05) {
-      badge.className = "compliance-badge pass";
-      badge.textContent = "Desgaste / Envejecimiento (β > 1)";
-    } else if (w.beta < 0.95) {
-      badge.className = "compliance-badge fail";
-      badge.textContent = "Mortalidad Infantil (β < 1)";
-    } else {
-      badge.className = "compliance-badge pass";
-      badge.textContent = "Fallas Aleatorias (β ≈ 1)";
-    }
+  if (warnList && w.warnings && w.warnings.length > 0) {
+    w.warnings.forEach(msg => {
+      const li = document.createElement("li");
+      li.className = "tag-warn";
+      li.textContent = msg;
+      warnList.appendChild(li);
+    });
   }
 }
 
 function updatePolicyDOM(p) {
-  if (!p) return;
+  if (!p) {
+    setElemText("policyRecommendationTitle", "No evaluable");
+    setElemText("policyRecommendationReason", "Se requiere un ajuste Weibull válido para evaluar políticas de reemplazo.");
+    setElemText("policyRtfCost", "N/D");
+    setElemText("policyOptimalCost", "N/D");
+    setElemText("policyOptimalTp", "N/D");
+    setElemText("policySavingsPct", "N/D");
+    return;
+  }
 
   setElemText("policyRecommendationTitle", p.policyRecommended);
   setElemText("policyRecommendationReason", p.reason);
   setElemText("policyRtfCost", `${ChartRenderer.fmt(p.costRtfRate, 2)} $/h`);
   setElemText("policyOptimalCost", `${ChartRenderer.fmt(p.costOptimalPmRate, 2)} $/h`);
-  setElemText("policyOptimalTp", p.optimalIntervalTp > 0 ? `${ChartRenderer.fmt(p.optimalIntervalTp, 0)} horas` : "No aplica");
-  setElemText("policySavingsPct", p.costSavingsPct > 0 ? `-${p.costSavingsPct.toFixed(1)}%` : "0.0%");
-
-  const savingsBadge = document.getElementById("badgePolicySavings");
-  if (savingsBadge) {
-    if (p.costSavingsPct > 0) {
-      savingsBadge.className = "compliance-badge pass";
-      savingsBadge.textContent = `Ahorro ${p.costSavingsPct.toFixed(1)}%`;
-    } else {
-      savingsBadge.className = "compliance-badge fail";
-      savingsBadge.textContent = "Sin Ahorro PM";
-    }
-  }
+  setElemText("policyOptimalTp", p.optimalIntervalTp > 0 ? `${ChartRenderer.fmt(p.optimalIntervalTp, 0)} h` : "No aplica");
+  setElemText("policySavingsPct", p.costSavingsPct > 0 ? `−${p.costSavingsPct.toFixed(1)}%` : "0,0%");
 }
 
 function updateBadActorsTable() {
   const tbody = document.getElementById("badActorsTableBody");
   if (!tbody) return;
 
+  const insight = document.getElementById("badActorInsight");
+  if (insight && appState.badActors.length > 0) {
+    const top = appState.badActors[0];
+    insight.innerHTML =
+      `<strong>Lectura destacada:</strong> <code>${escapeHtml(top.asset_id)}</code> concentra ` +
+      `<strong>${top.failureSharePct.toFixed(1)}%</strong> de las fallas y ` +
+      `<strong>${top.downtimeSharePct.toFixed(1)}%</strong> del downtime acumulado de planta ` +
+      `(${ChartRenderer.fmt(top.downtimeHours, 1)} h).`;
+  }
+
   tbody.innerHTML = "";
   appState.badActors.forEach((ba, idx) => {
     const tr = document.createElement("tr");
     const meta = EQUIPMENT_CATALOG[ba.asset_id] || { name: ba.asset_id, area: "-" };
-    const rankClass = idx === 0 ? "rank-1" : (idx < 3 ? "rank-top" : "");
-
     tr.innerHTML = `
-      <td><span class="rank-badge ${rankClass}">#${idx + 1}</span></td>
-      <td><strong>${ba.asset_id}</strong></td>
-      <td>${meta.name} <span class="dim">(${meta.area})</span></td>
+      <td class="num">${idx + 1}</td>
+      <td class="code-cell"><strong>${escapeHtml(ba.asset_id)}</strong></td>
+      <td>${escapeHtml(meta.name)} <span class="muted">(${escapeHtml(meta.area)})</span></td>
       <td class="num"><strong>${(ba.compositeScore * 100).toFixed(1)}</strong></td>
       <td class="num">${ba.failureFrequency}</td>
-      <td class="num">${ChartRenderer.fmt(ba.downtimeHours, 1)} h</td>
+      <td class="num">${ChartRenderer.fmt(ba.downtimeHours, 1)}</td>
       <td class="num">$${ChartRenderer.fmt(ba.maintenanceCost, 0)}</td>
       <td class="num">${ba.chronicityIndex.toFixed(2)}</td>
-      <td>
-        <button class="btn-action-view" data-asset="${ba.asset_id}">
-          <i class="fa-solid fa-magnifying-glass-chart"></i> Analizar
-        </button>
-      </td>
+      <td><button type="button" class="btn-inline btn-action-view" data-asset="${escapeHtml(ba.asset_id)}">Analizar</button></td>
     `;
     tbody.appendChild(tr);
   });
 
-  // Attach button click handlers
   tbody.querySelectorAll(".btn-action-view").forEach(btn => {
     btn.addEventListener("click", () => {
       const asset = btn.getAttribute("data-asset");
       updateAssetView(asset);
-      document.querySelector('.nav-tab-btn[data-tab="tab-metrics"]').click();
+      activateTab("tab-metrics");
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
   });
@@ -235,29 +406,28 @@ function updateParetoView() {
   appState.paretoMetric = metric;
 
   const unitLabels = {
-    downtime_hours: "Horas de Parada",
+    downtime_hours: "Horas de parada",
     cost: "Costo ($)",
-    event_count: "Cantidad de Fallas"
+    event_count: "Eventos"
   };
 
   appState.paretoResult = ReliabilityEngine.analyzePareto(appState.events, dim, metric);
   ChartRenderer.renderPareto("chartPareto", appState.paretoResult, unitLabels[metric]);
 
-  // Populate Pareto summary table
   const tbody = document.getElementById("paretoTableBody");
   if (!tbody) return;
   tbody.innerHTML = "";
+
   appState.paretoResult.items.forEach((item, i) => {
     const tr = document.createElement("tr");
-    const isCritical = item.cumulativePercentage <= 82 || (i === 0);
-    tr.className = isCritical ? "pareto-vital" : "";
+    const isVital = item.cumulativePercentage <= 82 || i === 0;
     tr.innerHTML = `
-      <td>${i + 1}</td>
-      <td><strong>${item.category}</strong></td>
-      <td class="num">${ChartRenderer.fmt(item.value, 1)}</td>
+      <td class="num">${i + 1}</td>
+      <td class="code-cell"><strong>${escapeHtml(item.category)}</strong></td>
+      <td class="num">${ChartRenderer.fmt(item.value, metric === "event_count" ? 0 : 1)}</td>
       <td class="num">${item.percentage.toFixed(1)}%</td>
       <td class="num">${item.cumulativePercentage.toFixed(1)}%</td>
-      <td>${isCritical ? '<span class="vital-badge">Poco Vital (80%)</span>' : '<span class="trivial-badge">Mucho Trivial</span>'}</td>
+      <td>${isVital ? '<span class="tag-danger">80 % vital</span>' : '<span class="muted">Resto</span>'}</td>
     `;
     tbody.appendChild(tr);
   });
@@ -268,24 +438,30 @@ function updateChronicTable() {
   if (!tbody) return;
 
   const windowDays = Number(document.getElementById("inputChronicDays")?.value) || appState.chronicWindowDays;
+  appState.chronicWindowDays = windowDays;
   appState.chronicFailures = ReliabilityEngine.detectChronicFailures(appState.events, windowDays);
 
   tbody.innerHTML = "";
   if (appState.chronicFailures.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" class="text-center" style="padding: 2rem;">No se detectaron fallas crónicas en la ventana seleccionada.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="muted">No se detectaron patrones de recurrencia bajo esta ventana.</td></tr>';
     return;
   }
 
   appState.chronicFailures.forEach(c => {
     const tr = document.createElement("tr");
+    const statusText = c.repeatsInWindow > 0
+      ? '<span class="tag-danger">Recurrencia en ventana</span>'
+      : '<span class="tag-warn">Modo repetitivo</span>';
+
     tr.innerHTML = `
-      <td><strong>${c.asset_id}</strong></td>
-      <td><span class="failure-mode-tag">${c.failure_mode}</span></td>
-      <td class="num"><strong>${c.totalOccurrences}</strong></td>
+      <td class="code-cell"><strong>${escapeHtml(c.asset_id)}</strong></td>
+      <td class="code-cell">${escapeHtml(c.failure_mode)}</td>
+      <td class="num">${c.totalOccurrences}</td>
       <td class="num">${c.repeatsInWindow}</td>
-      <td class="num">${ChartRenderer.fmt(c.totalDowntime, 1)} h</td>
+      <td class="num">${c.minIntervalDays !== null ? c.minIntervalDays.toFixed(1) : "N/D"}</td>
+      <td class="num">${ChartRenderer.fmt(c.totalDowntime, 1)}</td>
       <td class="num">$${ChartRenderer.fmt(c.totalCost, 0)}</td>
-      <td><span class="chronic-alert-badge"><i class="fa-solid fa-triangle-exclamation"></i> Causa Raíz Pendiente</span></td>
+      <td>${statusText}</td>
     `;
     tbody.appendChild(tr);
   });
@@ -294,19 +470,36 @@ function updateChronicTable() {
 function updateQualityCard() {
   const q = ReliabilityEngine.checkDataQuality(appState.events);
   setElemText("qualityTotalRecords", q.totalRecords);
+  setElemText("qualityValidRecords", q.validRecords);
   setElemText("qualityMissingEnd", q.missingEndDates);
-  setElemText("qualityNegativeDur", q.zeroOrNegativeDurations);
+  setElemText("qualityNegativeDur", q.negativeDurations);
   setElemText("qualityUnclassified", q.unclassifiedModes);
-  setElemText("qualityTotalCost", `$${ChartRenderer.fmt(q.totalCost, 0)}`);
 
   const banner = document.getElementById("qualityStatusBanner");
   if (banner) {
-    if (q.isClean) {
-      banner.className = "status-banner valid";
-      banner.innerHTML = '<i class="fa-solid fa-circle-check"></i> <strong>Dataset Válido y Auditable:</strong> Sin registros con duraciones negativas ni fechas faltantes.';
+    if (q.issues.length === 0) {
+      banner.innerHTML = '<span class="tag-ok">[OK]</span> Dataset consistente: sin duraciones negativas, fechas faltantes ni modos sin clasificar.';
+    } else if (q.issues.some(i => i.severity === "ERROR")) {
+      banner.innerHTML = `<span class="tag-danger">[ERRORES DE DATOS]</span> Se detectaron ${q.negativeDurations} duraciones negativas, ${q.missingEndDates} eventos sin fin y ${q.unclassifiedModes} sin clasificación. Revisá el detalle abajo antes de concluir.`;
     } else {
-      banner.className = "status-banner warning";
-      banner.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> <strong>Observaciones en Datos:</strong> Se detectaron ${q.missingEndDates} eventos sin fecha de fin y ${q.unclassifiedModes} modos de falla no clasificados.`;
+      banner.innerHTML = `<span class="tag-warn">[OBSERVACIONES]</span> ${q.unclassifiedModes} eventos sin modo de falla y ${q.missingEndDates} sin fecha de fin.`;
+    }
+  }
+
+  const issuesBox = document.getElementById("qualityIssuesBox");
+  const issuesList = document.getElementById("qualityIssuesList");
+  if (issuesBox && issuesList) {
+    issuesList.innerHTML = "";
+    if (q.issues.length > 0) {
+      issuesBox.hidden = false;
+      q.issues.forEach(issue => {
+        const li = document.createElement("li");
+        const cls = issue.severity === "ERROR" ? "tag-danger" : "tag-warn";
+        li.innerHTML = `<span class="${cls}">[${escapeHtml(issue.severity)}]</span> ${escapeHtml(issue.description)} <span class="muted">— ${escapeHtml(issue.remediation)}</span>`;
+        issuesList.appendChild(li);
+      });
+    } else {
+      issuesBox.hidden = true;
     }
   }
 }
@@ -320,38 +513,55 @@ function renderActiveCharts() {
     ChartRenderer.renderMaintenanceCostCurve("chartPolicyCost", appState.policy);
   }
   if (appState.paretoResult) {
-    updateParetoView();
+    const unitLabels = {
+      downtime_hours: "Horas de parada",
+      cost: "Costo ($)",
+      event_count: "Eventos"
+    };
+    ChartRenderer.renderPareto("chartPareto", appState.paretoResult, unitLabels[appState.paretoMetric]);
   }
 }
 
+function activateTab(targetTab) {
+  document.querySelectorAll(".nav-link").forEach(b => {
+    b.classList.toggle("active", b.getAttribute("data-tab") === targetTab);
+  });
+  document.querySelectorAll(".tab-pane").forEach(pane => {
+    pane.classList.toggle("active", pane.id === targetTab);
+  });
+  setTimeout(() => renderActiveCharts(), 30);
+}
+
 function setupNavigation() {
-  const tabBtns = document.querySelectorAll(".nav-tab-btn");
-  tabBtns.forEach(btn => {
+  document.querySelectorAll(".nav-link").forEach(btn => {
     btn.addEventListener("click", () => {
-      tabBtns.forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-
-      const targetTab = btn.getAttribute("data-tab");
-      document.querySelectorAll(".tab-pane").forEach(pane => {
-        pane.classList.remove("active");
-      });
-      const targetPane = document.getElementById(targetTab);
-      if (targetPane) targetPane.classList.add("active");
-
-      setTimeout(() => renderActiveCharts(), 50);
+      activateTab(btn.getAttribute("data-tab"));
     });
   });
 }
 
 function setupEventListeners() {
-  // Asset Selectors
   document.querySelectorAll(".asset-select").forEach(sel => {
-    sel.addEventListener("change", (e) => {
-      updateAssetView(e.target.value);
-    });
+    sel.addEventListener("change", e => updateAssetView(e.target.value));
   });
 
-  // PM & CM Cost input changes
+  // OEE opcional
+  const onOeeChange = () => {
+    appState.oeeInputs = readOeeInputsFromDom();
+    recalculateAllMetrics();
+    updateAssetView(appState.selectedAsset);
+  };
+  document.getElementById("inputOeePerf")?.addEventListener("input", onOeeChange);
+  document.getElementById("inputOeeQual")?.addEventListener("input", onOeeChange);
+  document.getElementById("btnClearOee")?.addEventListener("click", () => {
+    const p = document.getElementById("inputOeePerf");
+    const q = document.getElementById("inputOeeQual");
+    if (p) p.value = "";
+    if (q) q.value = "";
+    onOeeChange();
+  });
+
+  // Políticas PM vs RTF
   document.getElementById("btnRecalculatePolicy")?.addEventListener("click", () => {
     const meta = EQUIPMENT_CATALOG[appState.selectedAsset] || { pm_cost: 500, cm_cost: 3500 };
     const pm = Number(document.getElementById("inputCostPm")?.value) || meta.pm_cost;
@@ -361,7 +571,7 @@ function setupEventListeners() {
     ChartRenderer.renderMaintenanceCostCurve("chartPolicyCost", appState.policy);
   });
 
-  // Bad Actor Weight sliders
+  // Pesos Bad Actors
   ["WeightFreq", "WeightDt", "WeightCost", "WeightChr"].forEach(id => {
     document.getElementById(`slider${id}`)?.addEventListener("input", () => {
       const wf = Number(document.getElementById("sliderWeightFreq")?.value) / 100;
@@ -375,52 +585,86 @@ function setupEventListeners() {
       setElemText("lblWeightChr", `${(wchr * 100).toFixed(0)}%`);
 
       appState.badActorWeights = { freq: wf, dt: wd, cost: wc, chronicity: wchr };
-      appState.badActors = ReliabilityEngine.identifyBadActors(appState.events, appState.timelines, appState.badActorWeights);
+      appState.badActors = ReliabilityEngine.identifyBadActors(
+        appState.events,
+        appState.timelines,
+        appState.badActorWeights
+      );
       updateBadActorsTable();
     });
   });
 
-  // Pareto selectors
+  // Pareto
   document.getElementById("paretoDimensionSelect")?.addEventListener("change", () => updateParetoView());
   document.getElementById("paretoMetricSelect")?.addEventListener("change", () => updateParetoView());
 
-  // Chronic failures window
+  // Fallas crónicas
   document.getElementById("inputChronicDays")?.addEventListener("change", () => updateChronicTable());
 
-  // Explain Metric buttons
+  // Auditar métrica (Explain Mode)
   document.querySelectorAll(".btn-explain").forEach(btn => {
     btn.addEventListener("click", () => {
       const metric = btn.getAttribute("data-metric");
-      showExplainDrawer(metric);
+      showExplainPanel(metric);
     });
   });
 
-  // Close Explain Drawer
   document.getElementById("btnCloseExplainDrawer")?.addEventListener("click", () => {
-    document.getElementById("explainDrawer")?.classList.remove("open");
+    appState.activeExplainMetric = null;
+    const panel = document.getElementById("explainPanel");
+    if (panel) panel.hidden = true;
   });
 
-  // Parse CSV Button
+  // Exportar SVG
+  document.querySelectorAll(".btn-export-svg").forEach(btn => {
+    btn.addEventListener("click", () => {
+      ChartRenderer.exportSvg(
+        btn.getAttribute("data-chart"),
+        btn.getAttribute("data-filename")
+      );
+    });
+  });
+
+  // Importación CSV (archivo o texto)
+  document.getElementById("inputCsvFile")?.addEventListener("change", e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const ta = document.getElementById("customCsvTextarea");
+      if (ta) ta.value = String(ev.target?.result || "");
+      handleCustomCsvImport();
+    };
+    reader.readAsText(file);
+  });
+
   document.getElementById("btnParseCsv")?.addEventListener("click", handleCustomCsvImport);
 
-  // Reset to Demo Dataset Button
   document.getElementById("btnResetDemo")?.addEventListener("click", () => {
     processDataset(DEMO_MAINTENANCE_EVENTS);
-    alert("¡Dataset de demostración restaurado correctamente!");
+    const ta = document.getElementById("customCsvTextarea");
+    if (ta) ta.value = "";
+    const fileIn = document.getElementById("inputCsvFile");
+    if (fileIn) fileIn.value = "";
+    setCsvFeedback("Dataset sintético de demostración restaurado (201 registros).", "tag-ok");
   });
 
-  // Export JSON Report Button
   document.getElementById("btnExportReport")?.addEventListener("click", exportReliabilityReport);
 }
 
-function showExplainDrawer(metricName) {
+function showExplainPanel(metricName) {
   const m = appState.metrics[appState.selectedAsset];
   const tl = appState.timelines[appState.selectedAsset];
   const explanation = ReliabilityEngine.explainMetric(metricName, m, tl);
   if (!explanation) return;
 
+  appState.activeExplainMetric = metricName;
   setElemText("explainDrawerTitle", explanation.metric);
+  setElemText("explainDrawerDefinition", explanation.definition);
   setElemText("explainDrawerEquation", explanation.equation);
+  setElemText("explainDrawerExclusions", explanation.exclusions);
+  setElemText("explainDrawerRecords", explanation.records);
+  setElemText("explainDrawerInterpretation", explanation.interpretation);
 
   const stepsList = document.getElementById("explainDrawerSteps");
   if (stepsList) {
@@ -432,95 +676,113 @@ function showExplainDrawer(metricName) {
     });
   }
 
-  setElemText("explainDrawerInterpretation", explanation.interpretation);
-
-  const drawer = document.getElementById("explainDrawer");
-  if (drawer) drawer.classList.add("open");
+  const panel = document.getElementById("explainPanel");
+  if (panel) {
+    panel.hidden = false;
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
 }
 
 function populateDataEditorTable() {
   const container = document.getElementById("dataEditorWrapper");
   if (!container) return;
 
-  let html = '<table class="editor-table"><thead><tr>';
-  html += '<th>Orden (WO)</th><th>Activo</th><th>Inicio de Falla</th><th>Fin de Reparación</th><th>Duración (h)</th><th>Tipo</th><th>Modo de Falla</th><th>Costo ($)</th>';
+  let html = '<table class="data-table"><thead><tr>';
+  html += '<th>Orden (WO)</th><th>Activo</th><th>Inicio</th><th>Fin</th><th class="num">Duración (h)</th><th>Tipo</th><th>Modo de falla</th><th class="num">Costo ($)</th>';
   html += '</tr></thead><tbody>';
 
-  // Display first 50 rows for performance
   const displayRows = appState.events.slice(0, 50);
   displayRows.forEach(e => {
-    const sStr = e.start_time ? e.start_time.toISOString().replace("T", " ").substring(0, 19) : "";
-    const eStr = e.end_time ? e.end_time.toISOString().replace("T", " ").substring(0, 19) : "";
+    const sStr = e.start_time ? e.start_time.toISOString().replace("T", " ").substring(0, 19) : "N/D";
+    const eStr = e.end_time ? e.end_time.toISOString().replace("T", " ").substring(0, 19) : "N/D";
+    const durCell = e.has_negative_duration
+      ? `<span class="tag-danger">${e.raw_duration_hours.toFixed(1)} (neg)</span>`
+      : e.duration_hours.toFixed(1);
+
     html += `<tr>
-      <td>${e.work_order}</td>
-      <td><strong>${e.asset_id}</strong></td>
-      <td>${sStr}</td>
-      <td>${eStr}</td>
-      <td class="num">${e.duration_hours.toFixed(1)}</td>
-      <td>${e.maintenance_type}</td>
-      <td><span class="failure-mode-tag">${e.failure_mode}</span></td>
+      <td class="code-cell">${escapeHtml(e.work_order)}</td>
+      <td class="code-cell"><strong>${escapeHtml(e.asset_id)}</strong></td>
+      <td class="code-cell">${sStr}</td>
+      <td class="code-cell">${eStr}</td>
+      <td class="num">${durCell}</td>
+      <td class="code-cell">${escapeHtml(e.maintenance_type)}</td>
+      <td class="code-cell">${escapeHtml(e.failure_mode)}</td>
       <td class="num">$${ChartRenderer.fmt(e.cost, 0)}</td>
     </tr>`;
   });
 
-  html += '</tbody></table>';
+  html += "</tbody></table>";
   container.innerHTML = html;
+}
+
+function setCsvFeedback(message, className) {
+  const el = document.getElementById("csvFeedback");
+  if (!el) return;
+  el.className = `inline-feedback ${className || ""}`;
+  el.textContent = message;
 }
 
 function handleCustomCsvImport() {
   const textarea = document.getElementById("customCsvTextarea");
   if (!textarea || !textarea.value.trim()) {
-    alert("Pegá contenido CSV de órdenes de trabajo en el área de texto.");
+    setCsvFeedback("Ingresá o cargá contenido CSV con al menos encabezado y registros.", "tag-warn");
     return;
   }
 
   try {
-    const lines = textarea.value.trim().split("\n").map(l => l.trim()).filter(l => l.length > 0);
-    if (lines.length < 3) throw new Error("El archivo CSV debe tener al menos 3 líneas de datos.");
+    const lines = textarea.value.trim().split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+    if (lines.length < 2) {
+      throw new Error("El CSV debe tener encabezados y al menos una fila de datos.");
+    }
 
     const delim = lines[0].includes(";") ? ";" : ",";
-    const headers = lines[0].split(delim).map(h => h.trim().toLowerCase().replace(/"/g, ''));
+    const headers = lines[0].split(delim).map(h => h.trim().toLowerCase().replace(/^"|"$/g, ""));
 
-    const eqIdx = headers.findIndex(h => h.includes("equip") || h.includes("activo") || h.includes("asset"));
+    const eqIdx = headers.findIndex(h => h.includes("equip") || h.includes("activo") || h.includes("asset") || h === "tag");
     const startIdx = headers.findIndex(h => h.includes("start") || h.includes("inicio") || h.includes("desde"));
     const endIdx = headers.findIndex(h => h.includes("end") || h.includes("fin") || h.includes("hasta"));
     const typeIdx = headers.findIndex(h => h.includes("type") || h.includes("tipo"));
-    const modeIdx = headers.findIndex(h => h.includes("mode") || h.includes("modo") || h.includes("falla"));
+    const modeIdx = headers.findIndex(h => h.includes("mode") || h.includes("modo") || h.includes("causa"));
     const costIdx = headers.findIndex(h => h.includes("cost") || h.includes("costo"));
-    const woIdx = headers.findIndex(h => h.includes("order") || h.includes("orden") || h.includes("wo"));
+    const woIdx = headers.findIndex(h => h.includes("order") || h.includes("orden") || h === "wo" || h === "ot");
 
     if (eqIdx === -1 || startIdx === -1) {
-      throw new Error("No se encontraron las columnas requeridas: 'equipment' y 'failure_start'.");
+      throw new Error("Faltan columnas obligatorias reconocibles: equipo (equipment/asset/activo) e inicio (failure_start/inicio).");
     }
 
     const imported = [];
     for (let i = 1; i < lines.length; i++) {
-      const parts = lines[i].split(delim).map(p => p.trim().replace(/"/g, ''));
-      if (parts.length >= headers.length) {
+      const parts = lines[i].split(delim).map(p => p.trim().replace(/^"|"$/g, ""));
+      if (parts.length >= 2) {
         imported.push({
-          equipment: parts[eqIdx],
-          failure_start: parts[startIdx],
-          failure_end: endIdx !== -1 ? parts[endIdx] : "",
-          maintenance_type: typeIdx !== -1 ? parts[typeIdx] : "CORRECTIVE",
-          failure_mode: modeIdx !== -1 ? parts[modeIdx] : "SIN_CLASIFICAR",
-          cost: costIdx !== -1 ? Number(parts[costIdx].replace(",", ".")) : 0,
-          work_order: woIdx !== -1 ? parts[woIdx] : `WO-${i}`
+          equipment: parts[eqIdx] || "",
+          failure_start: parts[startIdx] || "",
+          failure_end: endIdx !== -1 ? (parts[endIdx] || "") : "",
+          maintenance_type: typeIdx !== -1 ? (parts[typeIdx] || "CORRECTIVE") : "CORRECTIVE",
+          failure_mode: modeIdx !== -1 ? (parts[modeIdx] || "") : "",
+          cost: costIdx !== -1 ? Number(String(parts[costIdx] || "0").replace(",", ".")) : 0,
+          work_order: woIdx !== -1 && parts[woIdx] ? parts[woIdx] : `WO-${i}`
         });
       }
     }
 
+    if (imported.length === 0) {
+      throw new Error("No se pudieron extraer filas válidas del CSV.");
+    }
+
     processDataset(imported);
-    alert(`¡Dataset importado con éxito! Se procesaron ${imported.length} órdenes de trabajo.`);
-    document.querySelector('.nav-tab-btn[data-tab="tab-metrics"]').click();
+    setCsvFeedback(`Importación completada: ${imported.length} registros procesados y auditados.`, "tag-ok");
   } catch (err) {
-    alert("Error al importar CSV: " + err.message);
+    setCsvFeedback(`Error al importar CSV: ${err.message}`, "tag-danger");
   }
 }
 
 function exportReliabilityReport() {
   const report = {
-    standard: "ISO 14224 / SMRP / SAE JA1011 (RCM)",
+    standard: "ISO 14224 / SMRP",
+    license: "CC0-1.0",
     generated_at: new Date().toISOString(),
+    quality: ReliabilityEngine.checkDataQuality(appState.events),
     total_events: appState.events.length,
     assets_analyzed: Object.keys(appState.metrics).map(id => ({
       asset_id: id,
@@ -541,187 +803,21 @@ function exportReliabilityReport() {
   URL.revokeObjectURL(url);
 }
 
-// -------------------------------------------------------------
-// Interactive Web CLI Terminal Emulator (`plant-reliability`)
-// -------------------------------------------------------------
-function setupCliTerminal() {
-  const input = document.getElementById("cliInput");
-  const output = document.getElementById("cliOutput");
-  if (!input || !output) return;
-
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      const cmd = input.value.trim();
-      input.value = "";
-      if (cmd) {
-        executeCliCommand(cmd, output);
-        output.scrollTop = output.scrollHeight;
-      }
-    }
-  });
-}
-
-function executeCliCommand(cmd, output) {
-  const line = document.createElement("div");
-  line.className = "cli-cmd-line";
-  line.innerHTML = `<span class="cli-prompt">plant-reliability:~$</span> ${escapeHtml(cmd)}`;
-  output.appendChild(line);
-
-  const parts = cmd.split(" ").filter(p => p.length > 0);
-  const root = parts[0]?.toLowerCase();
-  const sub = parts[1]?.toLowerCase();
-  const arg1 = parts[2]?.toUpperCase();
-  const arg2 = parts[3]?.toUpperCase();
-
-  const res = document.createElement("div");
-  res.className = "cli-result";
-
-  if (root === "clear") {
-    output.innerHTML = "";
-    return;
-  }
-
-  if (root === "help" || (root === "plant-reliability" && (!sub || sub === "--help" || sub === "-h"))) {
-    res.innerHTML = `
-<span class="cli-info">plant-reliability CLI (v2.0.0)</span>
-<span class="cli-dim">Auditoría y Análisis de Confiabilidad según ISO 14224 y SMRP</span>
-
-Comandos disponibles:
-  <span class="cli-cmd">plant-reliability demo</span>                 Carga el dataset demo de 201 órdenes
-  <span class="cli-cmd">plant-reliability analyze</span>              Calcula métricas globales para toda la planta
-  <span class="cli-cmd">plant-reliability explain &lt;METRIC&gt; &lt;ASSET&gt;</span> Muestra paso a paso MTBF, MTTR, AVAILABILITY, OEE
-  <span class="cli-cmd">plant-reliability weibull &lt;ASSET&gt;</span>          Calcula β, η y régimen de falla
-  <span class="cli-cmd">plant-reliability policy &lt;ASSET&gt;</span>           Optimiza el intervalo preventivo Tp
-  <span class="cli-cmd">plant-reliability bad-actors</span>            Muestra el ranking de activos más críticos
-  <span class="cli-cmd">plant-reliability pareto</span>                Ejecuta el Pareto 80/20 por horas de parada
-  <span class="cli-cmd">plant-reliability chronic</span>               Lista fallas crónicas recurrentes
-  <span class="cli-cmd">plant-reliability report --export</span>       Descarga el informe completo en JSON
-  <span class="cli-cmd">clear</span>                                  Limpia la consola del terminal
-`;
-    output.appendChild(res);
-    return;
-  }
-
-  if (root === "plant-reliability" && sub === "demo") {
-    processDataset(DEMO_MAINTENANCE_EVENTS);
-    res.innerHTML = `<span class="cli-good">✓ Dataset demo cargado con éxito (${appState.events.length} órdenes de trabajo).</span>`;
-    output.appendChild(res);
-    return;
-  }
-
-  if (root === "plant-reliability" && sub === "analyze") {
-    let out = `\n=== RESUMEN GLOBAL DE CONFIABILIDAD DE PLANTA ===\n`;
-    out += `Activo    Disponibilidad      MTBF (h)     MTTR (h)     Fallas    Costo Total\n`;
-    out += `-------------------------------------------------------------------------\n`;
-    Object.keys(appState.metrics).forEach(id => {
-      const m = appState.metrics[id];
-      out += `${id.padEnd(9)}  ${(m.availability.toFixed(1) + '%').padStart(14)}  ${m.mtbf.toFixed(1).padStart(12)}  ${m.mttr.toFixed(1).padStart(11)}  ${String(m.numFailures).padStart(8)}  ${('$' + ChartRenderer.fmt(m.totalCost, 0)).padStart(13)}\n`;
-    });
-    res.innerHTML = `<pre class="cli-pre">${out}</pre>`;
-    output.appendChild(res);
-    return;
-  }
-
-  if (root === "plant-reliability" && sub === "explain") {
-    const metric = arg1;
-    const asset = arg2 || appState.selectedAsset;
-    const m = appState.metrics[asset];
-    const tl = appState.timelines[asset];
-    if (!m || !tl) {
-      res.innerHTML = `<span class="cli-err">Activo no encontrado: ${asset}</span>`;
-      output.appendChild(res);
-      return;
-    }
-    const exp = ReliabilityEngine.explainMetric(metric, m, tl);
-    if (!exp) {
-      res.innerHTML = `<span class="cli-err">Métrica no soportada. Usá: MTBF | MTTR | AVAILABILITY | OEE</span>`;
-      output.appendChild(res);
-      return;
-    }
-    res.innerHTML = `
-<span class="cli-info">=== MODO EXPLICACIÓN: ${exp.metric} [${asset}] ===</span>
-Fórmula: <span class="cli-bold">${exp.equation}</span>
-
-Pasos de cálculo:
-${exp.steps.map(s => `  • ${s}`).join("\n")}
-
-Interpretación:
-  <span class="cli-good">${exp.interpretation}</span>
-`;
-    output.appendChild(res);
-    return;
-  }
-
-  if (root === "plant-reliability" && sub === "weibull") {
-    const asset = arg1 || appState.selectedAsset;
-    const tl = appState.timelines[asset];
-    if (!tl) {
-      res.innerHTML = `<span class="cli-err">Activo no encontrado: ${asset}</span>`;
-      output.appendChild(res);
-      return;
-    }
-    const w = ReliabilityEngine.analyzeWeibull(tl.events);
-    if (!w || !w.hasData) {
-      res.innerHTML = `<span class="cli-warn">Muestra insuficiente para Weibull en ${asset} (${w?.sampleSize || 0} fallas).</span>`;
-      output.appendChild(res);
-      return;
-    }
-    res.innerHTML = `
-<span class="cli-info">=== ANÁLISIS DE WEIBULL: ${asset} ===</span>
-Tamaño de muestra (fallas): ${w.sampleSize}
-Parámetro de Forma (β):    <span class="cli-val">${w.beta.toFixed(3)}</span>
-Vida Característica (η):    <span class="cli-val">${ChartRenderer.fmt(w.eta, 1)} horas</span>
-MTTF Teórico:              <span class="cli-bold">${ChartRenderer.fmt(w.mttf, 1)} horas</span>
-Bondad de ajuste (R²):     <span class="cli-good">${w.r2.toFixed(3)}</span>
-Régimen diagnosticado:     <span class="${w.beta > 1 ? 'cli-good' : 'cli-warn'}">${w.regime}</span>
-Interpretación:            ${w.interpretation}
-`;
-    output.appendChild(res);
-    return;
-  }
-
-  if (root === "plant-reliability" && sub === "bad-actors") {
-    let out = `\n=== TOP BAD ACTORS (RANKING DE ACTIVOS CRÍTICOS) ===\n`;
-    out += `Rank  Activo   Score     Frecuencia   Downtime (h)     Costo Total   Cronicidad\n`;
-    out += `-------------------------------------------------------------------------------\n`;
-    appState.badActors.forEach((ba, i) => {
-      out += `#${String(i + 1).padEnd(4)}  ${ba.asset_id.padEnd(8)} ${(ba.compositeScore * 100).toFixed(1).padStart(7)}  ${String(ba.failureFrequency).padStart(12)}  ${ChartRenderer.fmt(ba.downtimeHours, 1).padStart(14)}  ${('$' + ChartRenderer.fmt(ba.maintenanceCost, 0)).padStart(14)}  ${ba.chronicityIndex.toFixed(2).padStart(10)}\n`;
-    });
-    res.innerHTML = `<pre class="cli-pre">${out}</pre>`;
-    output.appendChild(res);
-    return;
-  }
-
-  if (root === "plant-reliability" && sub === "report") {
-    exportReliabilityReport();
-    res.innerHTML = `<span class="cli-good">✓ Informe técnico descargado en formato JSON.</span>`;
-    output.appendChild(res);
-    return;
-  }
-
-  res.innerHTML = `<span class="cli-err">Comando no reconocido: '${escapeHtml(cmd)}'. Escribí 'help' para ver la lista de comandos.</span>`;
-  output.appendChild(res);
-}
-
 function setElemText(id, txt) {
   const el = document.getElementById(id);
-  if (el) el.textContent = txt;
+  if (el) el.textContent = String(txt);
 }
 
 function escapeHtml(text) {
   const div = document.createElement("div");
-  div.textContent = text;
+  div.textContent = String(text ?? "");
   return div.innerHTML;
 }
 
 function debounce(func, wait) {
   let timeout;
   return function executedFunction(...args) {
-    const later = () => {
-      clearTimeout(timeout);
-      func(...args);
-    };
     clearTimeout(timeout);
-    timeout = setTimeout(later, wait);
+    timeout = setTimeout(() => func(...args), wait);
   };
 }
