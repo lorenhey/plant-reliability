@@ -3,10 +3,18 @@ name = "plant-reliability"
 version = "2.0.0"
 description = "Toolkit de ingeniería de confiabilidad de planta, análisis de Weibull y optimización de mantenimiento (ISO 14224 / SMRP)."
 readme = "README.md"
+license = { file = "LICENSE" }
 authors = [
     { name = "Loren", email = "lorenzo.perez@ing.unlp.edu.ar" }
 ]
 requires-python = ">=3.10"
+classifiers = [
+    "License :: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication",
+    "Intended Audience :: Manufacturing",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = [
     "jinja2>=3.1.6",
     "matplotlib>=3.8.0",
