@@ -11,7 +11,7 @@ from plant_reliability.reporting.html_generator import generate_html_report
 
 
 def test_generate_html_report_handles_missing_end_times(tmp_path):
-    start = datetime(2024, 1, 1, 0, 0)
+    start = datetime(2021, 1, 1, 0, 0)
     end = start + timedelta(hours=100)
 
     events = [

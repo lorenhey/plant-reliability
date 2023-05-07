@@ -1,12 +1,9 @@
 [project]
 name = "plant-reliability"
 version = "2.0.0"
-description = "Toolkit de ingeniería de confiabilidad de planta, análisis de Weibull y optimización de mantenimiento (ISO 14224 / SMRP)."
+description = "Análisis local de confiabilidad de mantenimiento industrial en Python (MTBF, MTTR, disponibilidad, Weibull, Pareto y políticas de reemplazo). / Local industrial maintenance reliability analysis in Python (MTBF, MTTR, availability, Weibull, Pareto, and replacement policies)."
 readme = "README.md"
 license = { file = "LICENSE" }
-authors = [
-    { name = "Loren", email = "lorenzo.perez@ing.unlp.edu.ar" }
-]
 requires-python = ">=3.10"
 classifiers = [
     "License :: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication",

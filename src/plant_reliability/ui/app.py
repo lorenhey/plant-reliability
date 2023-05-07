@@ -1,3 +1,5 @@
+"""Interfaz web local en Streamlit para plant-reliability (ES / EN). / Local Streamlit web interface for plant-reliability (ES / EN)."""
+
 import io
 from datetime import datetime
 from pathlib import Path
@@ -30,13 +32,166 @@ from plant_reliability.importers.csv_importer import CsvImporter
 from plant_reliability.importers.excel_importer import ExcelImporter
 from plant_reliability.importers.mapping import ImportMapping
 
+TEXT = {
+    "ES": {
+        "title": "Análisis de Confiabilidad de Planta",
+        "sidebar_header": "Carga de Datos",
+        "sidebar_intro": "Para empezar, podés descargar la plantilla o subir tu propio Excel/CSV.",
+        "download_template": "Descargar Plantilla Excel",
+        "upload_label": "Subir Archivo de Mantenimiento",
+        "mapping_subheader": "Mapeo de Columnas (Reconocimiento Automático)",
+        "mapping_info": "Revisá que las columnas de tu archivo coincidan con lo que necesita el motor. Si alguna no coincide, cambiala en los selectores.",
+        "none_opt": "-- Ninguno --",
+        "col_asset": "Equipo / Activo (Obligatorio)",
+        "col_start": "Inicio de Falla (Obligatorio)",
+        "col_end": "Fin de Reparación (Opcional)",
+        "col_type": "Tipo Mantenimiento (Opcional)",
+        "col_mode": "Modo de Falla (Opcional)",
+        "col_cost": "Costo (Opcional)",
+        "run_btn": "Ejecutar Análisis",
+        "tabs": [
+            "Calidad de Datos",
+            "Activos Críticos",
+            "Análisis de Pareto",
+            "Tendencias",
+            "Weibull y Políticas",
+            "Fallas Crónicas",
+            "Modo Explain y OEE",
+        ],
+        "dq_header": "Motor de Calidad de Datos",
+        "dq_rows": "Filas Importadas",
+        "dq_valid": "Registros Válidos",
+        "dq_ts": "Fechas Completas",
+        "dq_ok": "No se detectaron problemas de calidad de datos. Listo para analizar.",
+        "ba_header": "Activos Críticos (Bad Actors)",
+        "ba_cols": {
+            "asset": "Equipo",
+            "score": "Score de Riesgo",
+            "failures": "Fallas",
+            "downtime": "Horas Parado",
+            "cost": "Costo ($)",
+        },
+        "pareto_header": "Análisis de Pareto",
+        "pareto_dim": "Dimensión",
+        "pareto_metric": "Métrica",
+        "pareto_val": "Valor",
+        "pareto_cum": "% Acumulado",
+        "pareto_title": "Pareto: {metric} por {dimension}",
+        "trends_header": "Tendencias de Equipos",
+        "trends_select": "Seleccionar Equipo",
+        "trends_mtbf": "{asset} - MTBF Mensual (Horas)",
+        "trends_dt": "{asset} - Horas Parado por Mes",
+        "weibull_header": "Weibull y Mantenimiento Preventivo",
+        "weibull_select": "Equipo para Análisis Weibull",
+        "weibull_beta": "Beta (Forma)",
+        "weibull_eta": "Eta (Escala)",
+        "policy_sub": "Comparación de Políticas (LCC)",
+        "pm_cost": "Costo Intervención Preventiva ($)",
+        "cm_cost": "Costo Intervención Correctiva / Falla ($)",
+        "policy_cols": {
+            "policy": "Política",
+            "cost_rate": "Costo Esperado / Hora",
+            "interval": "Intervalo Óptimo PM (h)",
+        },
+        "weibull_warn": "No hay suficientes datos de falla para {asset}. Se requieren al menos 3 intervalos de tiempo de operación hasta la falla.",
+        "chronic_header": "Detección de Fallas Crónicas (Recurrencia)",
+        "chronic_info": "Identifica modos de falla repetitivos o intervenciones que fallaron en resolver el problema a corto plazo.",
+        "chronic_input": "Intervalo corto (horas) para considerar re-falla:",
+        "chronic_ok": "No se detectaron patrones crónicos bajo estos parámetros.",
+        "explain_header": "Modo Explain y OEE",
+        "explain_intro": "Una métrica de confiabilidad no sirve si el ingeniero no puede explicar exactamente cómo se calculó.",
+        "explain_select": "Seleccionar Equipo para auditar",
+        "perf_input": "Rendimiento / Performance % (Opcional)",
+        "qual_input": "Calidad / Quality % (Opcional)",
+        "def_label": "Definición:",
+        "eq_label": "Ecuación:",
+        "comp_label": "Componentes Intermedios:",
+        "empty_info": "Subí un archivo CSV o Excel con registros de mantenimiento para empezar.",
+    },
+    "EN": {
+        "title": "Plant Reliability Analysis",
+        "sidebar_header": "Data Upload",
+        "sidebar_intro": "To get started, download the Excel template or upload your own CSV/Excel file.",
+        "download_template": "Download Excel Template",
+        "upload_label": "Upload Maintenance File",
+        "mapping_subheader": "Column Mapping (Auto-Detection)",
+        "mapping_info": "Verify that your file columns match the engine fields. Adjust any selector if needed.",
+        "none_opt": "-- None --",
+        "col_asset": "Equipment / Asset (Required)",
+        "col_start": "Failure Start (Required)",
+        "col_end": "Repair End (Optional)",
+        "col_type": "Maintenance Type (Optional)",
+        "col_mode": "Failure Mode (Optional)",
+        "col_cost": "Cost (Optional)",
+        "run_btn": "Run Analysis",
+        "tabs": [
+            "Data Quality",
+            "Bad Actors",
+            "Pareto Analysis",
+            "Asset Trends",
+            "Weibull & Policy",
+            "Chronic Failures",
+            "Explain Mode & OEE",
+        ],
+        "dq_header": "Data Quality Engine",
+        "dq_rows": "Imported Rows",
+        "dq_valid": "Valid Records",
+        "dq_ts": "Complete Timestamps",
+        "dq_ok": "No data quality issues detected. Ready to analyze.",
+        "ba_header": "Bad Actors",
+        "ba_cols": {
+            "asset": "Asset",
+            "score": "Risk Score",
+            "failures": "Failures",
+            "downtime": "Downtime (h)",
+            "cost": "Cost ($)",
+        },
+        "pareto_header": "Pareto Analysis",
+        "pareto_dim": "Dimension",
+        "pareto_metric": "Metric",
+        "pareto_val": "Value",
+        "pareto_cum": "Cumulative %",
+        "pareto_title": "Pareto: {metric} by {dimension}",
+        "trends_header": "Asset Trends",
+        "trends_select": "Select Asset",
+        "trends_mtbf": "{asset} - Monthly MTBF (Hours)",
+        "trends_dt": "{asset} - Monthly Downtime (Hours)",
+        "weibull_header": "Weibull & Preventive Maintenance",
+        "weibull_select": "Asset for Weibull Analysis",
+        "weibull_beta": "Beta (Shape)",
+        "weibull_eta": "Eta (Scale)",
+        "policy_sub": "Policy Comparison (LCC)",
+        "pm_cost": "Preventive Maintenance Cost ($)",
+        "cm_cost": "Corrective / Failure Cost ($)",
+        "policy_cols": {
+            "policy": "Policy",
+            "cost_rate": "Expected Cost / Hour",
+            "interval": "Optimal PM Interval (h)",
+        },
+        "weibull_warn": "Not enough failure data for {asset}. At least 3 time-to-failure operating intervals are required.",
+        "chronic_header": "Chronic Failure Detection (Recurrence)",
+        "chronic_info": "Identifies repetitive failure modes or interventions that failed to resolve the issue in the short term.",
+        "chronic_input": "Short interval (hours) to flag repeat failure:",
+        "chronic_ok": "No chronic patterns detected under these parameters.",
+        "explain_header": "Explain Mode & OEE",
+        "explain_intro": "A reliability metric is useless if the engineer cannot explain exactly how it was calculated.",
+        "explain_select": "Select Asset to audit",
+        "perf_input": "Performance % (Optional)",
+        "qual_input": "Quality % (Optional)",
+        "def_label": "Definition:",
+        "eq_label": "Equation:",
+        "comp_label": "Intermediate Components:",
+        "empty_info": "Upload a CSV or Excel file with maintenance records to begin.",
+    },
+}
+
 
 def create_template_excel():
     df = pd.DataFrame(
         {
             "equipment": ["Bomba-01", "Motor-02"],
-            "failure_start": ["2024-01-10 08:00", "2024-02-15 14:30"],
-            "failure_end": ["2024-01-10 12:00", "2024-02-16 09:00"],
+            "failure_start": ["2021-01-10 08:00", "2021-02-15 14:30"],
+            "failure_end": ["2021-01-10 12:00", "2021-02-16 09:00"],
             "maintenance_type": ["CORRECTIVE", "PREVENTIVE"],
             "failure_mode": ["Rodamiento", "Lubricacion"],
             "cost": [1500, 200],
@@ -51,17 +206,22 @@ def create_template_excel():
 
 def run_ui():
     st.set_page_config(
-        page_title="Plant Reliability", layout="wide", initial_sidebar_state="expanded"
+        page_title="plant-reliability — Confiabilidad de Planta / Plant Reliability",
+        layout="wide",
+        initial_sidebar_state="expanded",
     )
-    st.title("Plant Reliability Analysis")
 
-    st.sidebar.header("Data Upload")
-
-    st.sidebar.markdown(
-        "Para empezar, podés descargar la plantilla o subir tu propio Excel/CSV."
+    lang = st.sidebar.radio(
+        "Idioma / Language", ["ES", "EN"], index=0, horizontal=True
     )
+    t = TEXT[lang]
+
+    st.title(t["title"])
+
+    st.sidebar.header(t["sidebar_header"])
+    st.sidebar.markdown(t["sidebar_intro"])
     st.sidebar.download_button(
-        label="📥 Descargar Plantilla Excel",
+        label=t["download_template"],
         data=create_template_excel(),
         file_name="plantilla_mantenimiento.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -69,7 +229,7 @@ def run_ui():
 
     st.sidebar.divider()
     uploaded_file = st.sidebar.file_uploader(
-        "Subir Archivo de Mantenimiento", type=["csv", "xlsx", "xls"]
+        t["upload_label"], type=["csv", "xlsx", "xls"]
     )
 
     if uploaded_file is not None:
@@ -82,11 +242,10 @@ def run_ui():
             raw_df = pd.read_excel(uploaded_file, nrows=0)
 
         columns = list(raw_df.columns)
+        none_opt = t["none_opt"]
 
-        st.subheader("Mapeo de Columnas (Reconocimiento Automático)")
-        st.info(
-            "Revisá que las columnas de tu archivo coincidan con lo que necesita el motor. Si alguna no coincide, cambiala en los selectores."
-        )
+        st.subheader(t["mapping_subheader"])
+        st.info(t["mapping_info"])
 
         # Best-effort auto mapping
         def guess_col(possible_names):
@@ -99,14 +258,14 @@ def run_ui():
         col1, col2, col3 = st.columns(3)
         with col1:
             asset_col = st.selectbox(
-                "Equipo / Activo (Obligatorio)",
+                t["col_asset"],
                 columns,
                 index=columns.index(guess_col(["equip", "asset", "maquina", "tag"]))
                 if guess_col(["equip", "asset", "maquina", "tag"])
                 else 0,
             )
             start_col = st.selectbox(
-                "Inicio de Falla (Obligatorio)",
+                t["col_start"],
                 columns,
                 index=columns.index(guess_col(["start", "inicio", "falla"]))
                 if guess_col(["start", "inicio", "falla"])
@@ -114,23 +273,23 @@ def run_ui():
             )
         with col2:
             end_col = st.selectbox(
-                "Fin de Reparación (Opcional)",
-                ["-- Ninguno --"] + columns,
+                t["col_end"],
+                [none_opt] + columns,
                 index=(columns.index(guess_col(["end", "fin", "reparacion"])) + 1)
                 if guess_col(["end", "fin", "reparacion"])
                 else 0,
             )
             type_col = st.selectbox(
-                "Tipo Mantenimiento (Opcional)",
-                ["-- Ninguno --"] + columns,
+                t["col_type"],
+                [none_opt] + columns,
                 index=(columns.index(guess_col(["type", "tipo", "mantenimiento"])) + 1)
                 if guess_col(["type", "tipo", "mantenimiento"])
                 else 0,
             )
         with col3:
             mode_col = st.selectbox(
-                "Modo de Falla (Opcional)",
-                ["-- Ninguno --"] + columns,
+                t["col_mode"],
+                [none_opt] + columns,
                 index=(
                     columns.index(guess_col(["mode", "modo", "causa", "sintoma"])) + 1
                 )
@@ -138,22 +297,22 @@ def run_ui():
                 else 0,
             )
             cost_col = st.selectbox(
-                "Costo (Opcional)",
-                ["-- Ninguno --"] + columns,
+                t["col_cost"],
+                [none_opt] + columns,
                 index=(columns.index(guess_col(["cost", "precio"])) + 1)
                 if guess_col(["cost", "precio"])
                 else 0,
             )
 
-        if st.button("Ejecutar Análisis", type="primary"):
+        if st.button(t["run_btn"], type="primary"):
             # Prepare mapping
             mapping = ImportMapping(
                 asset_id=asset_col,
                 start_time=start_col,
-                end_time=end_col if end_col != "-- Ninguno --" else None,
-                maintenance_type=type_col if type_col != "-- Ninguno --" else None,
-                failure_mode=mode_col if mode_col != "-- Ninguno --" else None,
-                cost=cost_col if cost_col != "-- Ninguno --" else None,
+                end_time=end_col if end_col != none_opt else None,
+                maintenance_type=type_col if type_col != none_opt else None,
+                failure_mode=mode_col if mode_col != none_opt else None,
+                cost=cost_col if cost_col != none_opt else None,
             )
 
             temp_path = Path(f"temp_upload{file_ext}")
@@ -167,17 +326,7 @@ def run_ui():
 
             st.divider()
 
-            tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs(
-                [
-                    "Data Quality",
-                    "Bad Actors",
-                    "Pareto Analysis",
-                    "Asset Trends",
-                    "Weibull & Policy",
-                    "Chronic Failures",
-                    "Explain Mode & OEE",
-                ]
-            )
+            tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs(t["tabs"])
 
             start_time = min(
                 (e.start_time for e in events if e.start_time), default=datetime.now()
@@ -192,35 +341,34 @@ def run_ui():
             }
 
             with tab1:
-                st.header("Data Quality Engine")
+                st.header(t["dq_header"])
                 engine = DataQualityEngine()
                 dq = engine.evaluate_events(events, raw_count)
 
                 c1, c2, c3 = st.columns(3)
-                c1.metric("Filas Importadas", dq.rows_imported)
-                c2.metric("Registros Válidos", dq.valid_records)
-                c3.metric("Fechas Completas", f"{dq.timestamp_completeness:.1f}%")
+                c1.metric(t["dq_rows"], dq.rows_imported)
+                c2.metric(t["dq_valid"], dq.valid_records)
+                c3.metric(t["dq_ts"], f"{dq.timestamp_completeness:.1f}%")
 
                 if dq.issues:
                     for issue in dq.issues:
                         st.warning(f"**{issue.severity.value}**: {issue.description}")
                 else:
-                    st.success(
-                        "No se detectaron problemas de calidad de datos. Listo para analizar."
-                    )
+                    st.success(t["dq_ok"])
 
             with tab2:
-                st.header("Bad Actors")
+                st.header(t["ba_header"])
                 bad_actors = identify_bad_actors(events, timelines, BadActorConfig())
                 if bad_actors:
+                    bc = t["ba_cols"]
                     df_actors = pd.DataFrame(
                         [
                             {
-                                "Equipo": a.asset_id,
-                                "Score de Riesgo": round(a.composite_score, 3),
-                                "Fallas": a.failure_frequency,
-                                "Horas Parado": round(a.downtime_hours, 1),
-                                "Costo ($)": round(a.maintenance_cost, 2),
+                                bc["asset"]: a.asset_id,
+                                bc["score"]: round(a.composite_score, 3),
+                                bc["failures"]: a.failure_frequency,
+                                bc["downtime"]: round(a.downtime_hours, 1),
+                                bc["cost"]: round(a.maintenance_cost, 2),
                             }
                             for a in bad_actors
                         ]
@@ -228,11 +376,13 @@ def run_ui():
                     st.dataframe(df_actors, use_container_width=True)
 
             with tab3:
-                st.header("Análisis de Pareto")
+                st.header(t["pareto_header"])
                 col_p1, col_p2 = st.columns(2)
-                dimension = col_p1.selectbox("Dimensión", ["asset_id", "failure_mode"])
+                dimension = col_p1.selectbox(
+                    t["pareto_dim"], ["asset_id", "failure_mode"]
+                )
                 metric = col_p2.selectbox(
-                    "Métrica", ["downtime_hours", "event_count", "cost"]
+                    t["pareto_metric"], ["downtime_hours", "event_count", "cost"]
                 )
 
                 pareto_res = analyze_pareto(events, dimension, metric)
@@ -244,7 +394,7 @@ def run_ui():
                         go.Bar(
                             x=df_pareto["category"],
                             y=df_pareto["value"],
-                            name="Valor",
+                            name=t["pareto_val"],
                             yaxis="y1",
                         )
                     )
@@ -252,17 +402,19 @@ def run_ui():
                         go.Scatter(
                             x=df_pareto["category"],
                             y=df_pareto["cumulative_percentage"],
-                            name="% Acumulado",
+                            name=t["pareto_cum"],
                             mode="lines+markers",
                             yaxis="y2",
                             line={"color": "red"},
                         )
                     )
                     fig.update_layout(
-                        title=f"Pareto: {metric} por {dimension}",
-                        yaxis={"title": "Valor", "side": "left"},
+                        title=t["pareto_title"].format(
+                            metric=metric, dimension=dimension
+                        ),
+                        yaxis={"title": t["pareto_val"], "side": "left"},
                         yaxis2={
-                            "title": "% Acumulado",
+                            "title": t["pareto_cum"],
                             "side": "right",
                             "overlaying": "y",
                             "range": [0, 105],
@@ -272,21 +424,21 @@ def run_ui():
                     st.plotly_chart(fig, use_container_width=True)
 
             with tab4:
-                st.header("Tendencias de Equipos")
-                selected_asset = st.selectbox("Seleccionar Equipo", assets)
+                st.header(t["trends_header"])
+                selected_asset = st.selectbox(t["trends_select"], assets)
 
                 if selected_asset:
                     trends = analyze_trends(
                         selected_asset, events, start_time, end_time, period="M"
                     )
                     if trends:
-                        df_trends = pd.DataFrame([t.model_dump() for t in trends])
+                        df_trends = pd.DataFrame([t_row.model_dump() for t_row in trends])
 
                         fig_mtbf = px.line(
                             df_trends,
                             x="period",
                             y="mtbf_hours",
-                            title=f"{selected_asset} - MTBF Mensual (Horas)",
+                            title=t["trends_mtbf"].format(asset=selected_asset),
                             markers=True,
                         )
                         st.plotly_chart(fig_mtbf, use_container_width=True)
@@ -295,15 +447,15 @@ def run_ui():
                             df_trends,
                             x="period",
                             y="downtime_hours",
-                            title=f"{selected_asset} - Horas Parado por Mes",
+                            title=t["trends_dt"].format(asset=selected_asset),
                             color_discrete_sequence=["indianred"],
                         )
                         st.plotly_chart(fig_dt, use_container_width=True)
 
             with tab5:
-                st.header("Weibull & Mantenimiento Preventivo")
+                st.header(t["weibull_header"])
                 weibull_asset = st.selectbox(
-                    "Equipo para Análisis Weibull", assets, key="w_asset"
+                    t["weibull_select"], assets, key="w_asset"
                 )
 
                 tl = timelines[weibull_asset]
@@ -317,33 +469,28 @@ def run_ui():
                     weibull_res = analyze_weibull(ttf_list)
                     if weibull_res:
                         c1, c2 = st.columns(2)
-                        c1.metric("Beta (Forma)", f"{weibull_res.beta_shape:.3f}")
-                        c2.metric("Eta (Escala)", f"{weibull_res.eta_scale:.1f} h")
+                        c1.metric(t["weibull_beta"], f"{weibull_res.beta_shape:.3f}")
+                        c2.metric(t["weibull_eta"], f"{weibull_res.eta_scale:.1f} h")
                         st.info(weibull_res.interpretation)
                         for w in weibull_res.warnings:
                             st.warning(w)
 
-                        st.subheader("Comparación de Políticas (LCC)")
-                        pm_cost = st.number_input(
-                            "Costo Intervención Preventiva ($)", value=1000.0
-                        )
-                        cm_cost = st.number_input(
-                            "Costo Intervención Correctiva / Falla ($)", value=5000.0
-                        )
+                        st.subheader(t["policy_sub"])
+                        pm_cost = st.number_input(t["pm_cost"], value=1000.0)
+                        cm_cost = st.number_input(t["cm_cost"], value=5000.0)
 
                         policies = evaluate_maintenance_policies(
                             weibull_res, pm_cost, cm_cost
                         )
+                        pc = t["policy_cols"]
                         df_policies = pd.DataFrame(
                             [
                                 {
-                                    "Política": p.policy_name,
-                                    "Costo Esperado / Hora": round(
+                                    pc["policy"]: p.policy_name,
+                                    pc["cost_rate"]: round(
                                         p.expected_cost_per_unit_time, 2
                                     ),
-                                    "Intervalo Óptimo PM (h)": round(
-                                        p.optimal_pm_interval, 1
-                                    )
+                                    pc["interval"]: round(p.optimal_pm_interval, 1)
                                     if p.optimal_pm_interval > 0
                                     else "N/A",
                                 }
@@ -352,19 +499,13 @@ def run_ui():
                         )
                         st.dataframe(df_policies, use_container_width=True)
                 else:
-                    st.warning(
-                        f"No hay suficientes datos de falla para {weibull_asset}. Se requieren al menos 3 intervalos de tiempo de operación hasta la falla."
-                    )
+                    st.warning(t["weibull_warn"].format(asset=weibull_asset))
 
             with tab6:
-                st.header("Detección de Fallas Crónicas (Recurrencia)")
-                st.info(
-                    "Identifica modos de falla repetitivos o intervenciones que fallaron en resolver el problema a corto plazo."
-                )
+                st.header(t["chronic_header"])
+                st.info(t["chronic_info"])
 
-                short_int = st.number_input(
-                    "Intervalo corto (horas) para considerar re-falla:", value=72.0
-                )
+                short_int = st.number_input(t["chronic_input"], value=72.0)
 
                 patterns = detect_chronic_failures(
                     events, short_interval_hours=short_int
@@ -381,29 +522,25 @@ def run_ui():
                                 f"**{p.asset_id}** - {p.pattern_type}: {p.description}"
                             )
                 else:
-                    st.success(
-                        "No se detectaron patrones crónicos bajo estos parámetros."
-                    )
+                    st.success(t["chronic_ok"])
 
             with tab7:
-                st.header("Explain Mode & OEE")
-                st.markdown(
-                    "A reliability metric is useless if the engineer cannot explain exactly how it was calculated."
-                )
+                st.header(t["explain_header"])
+                st.markdown(t["explain_intro"])
 
                 explain_asset = st.selectbox(
-                    "Seleccionar Equipo para auditar", assets, key="e_asset"
+                    t["explain_select"], assets, key="e_asset"
                 )
 
                 c_oee1, c_oee2 = st.columns(2)
                 perf_input = c_oee1.number_input(
-                    "Performance % (Opcional)",
+                    t["perf_input"],
                     min_value=0.0,
                     max_value=100.0,
                     value=100.0,
                 )
                 qual_input = c_oee2.number_input(
-                    "Quality % (Opcional)", min_value=0.0, max_value=100.0, value=100.0
+                    t["qual_input"], min_value=0.0, max_value=100.0, value=100.0
                 )
 
                 tl_exp = timelines[explain_asset]
@@ -414,26 +551,27 @@ def run_ui():
 
                 st.divider()
 
-                for metric in [avail, mtbf, mttr, oee]:
-                    st.subheader(f"{metric.name} - {explain_asset}")
-                    if metric.error:
-                        st.error(metric.error)
+                for metric_res in [avail, mtbf, mttr, oee]:
+                    st.subheader(f"{metric_res.name} - {explain_asset}")
+                    if metric_res.error:
+                        st.error(metric_res.error)
                     else:
-                        st.metric(metric.name, f"{metric.value:.2f} {metric.units}")
-                        if metric.warning:
-                            st.warning(metric.warning)
+                        st.metric(
+                            metric_res.name,
+                            f"{metric_res.value:.2f} {metric_res.units}",
+                        )
+                        if metric_res.warning:
+                            st.warning(metric_res.warning)
 
-                        st.markdown(f"**Definición:** {metric.definition}")
-                        st.markdown(f"**Ecuación:** `{metric.equation}`")
+                        st.markdown(f"**{t['def_label']}** {metric_res.definition}")
+                        st.markdown(f"**{t['eq_label']}** `{metric_res.equation}`")
 
-                        st.markdown("**Componentes Intermedios:**")
-                        st.json(metric.components)
+                        st.markdown(f"**{t['comp_label']}**")
+                        st.json(metric_res.components)
                         st.divider()
 
     else:
-        st.info(
-            "Subí un archivo CSV o Excel con registros de mantenimiento para empezar."
-        )
+        st.info(t["empty_info"])
 
 
 if __name__ == "__main__":

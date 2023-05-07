@@ -1,3 +1,5 @@
+"""Generador de informes técnicos HTML offline (ES / EN). / Offline HTML technical report generator (ES / EN)."""
+
 from datetime import datetime
 
 from jinja2 import BaseLoader, Environment
@@ -16,6 +18,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Informe técnico local de confiabilidad de planta / Local plant reliability technical report">
   <title>Informe de Confiabilidad — plant-reliability</title>
   <style>
     :root {
@@ -85,13 +88,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       padding-bottom: 0.25rem;
     }
     .meta { font-family: Arial, Helvetica, sans-serif; font-size: 0.85rem; color: var(--muted); }
-    .theme-group { display: inline-flex; border: 1px solid var(--rule-strong); font-family: Arial, Helvetica, sans-serif; }
-    .theme-btn {
+    .controls { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    .theme-group, .lang-group { display: inline-flex; border: 1px solid var(--rule-strong); font-family: Arial, Helvetica, sans-serif; }
+    .theme-btn, .lang-btn {
       background: var(--bg); color: var(--ink); border: none; border-right: 1px solid var(--rule);
       padding: 0.25rem 0.55rem; font-size: 0.8rem; cursor: pointer;
     }
-    .theme-btn:last-child { border-right: none; }
-    .theme-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); font-weight: 700; }
+    .theme-btn:last-child, .lang-btn:last-child { border-right: none; }
+    .theme-btn[aria-pressed="true"], .lang-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); font-weight: 700; }
     table {
       border-collapse: collapse; width: 100%; margin: 0.75rem 0 1.4rem 0;
       font-family: Arial, Helvetica, sans-serif; font-size: 0.88rem;
@@ -119,58 +123,64 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       font-family: Arial, Helvetica, sans-serif; font-size: 0.82rem; color: var(--muted);
     }
     a { color: var(--accent); }
-    @media print { .theme-group { display: none; } }
+    @media print { .controls { display: none; } }
   </style>
 </head>
 <body>
   <header>
     <div>
-      <h1>Informe Técnico de Confiabilidad de Planta</h1>
-      <div class="meta">Generado el {{ generated_at }} con plant-reliability</div>
+      <h1 data-i18n="title">Informe Técnico de Confiabilidad de Planta</h1>
+      <div class="meta"><span data-i18n="generated_prefix">Generado el</span> {{ generated_at }} <span data-i18n="generated_suffix">con plant-reliability</span></div>
     </div>
-    <div class="theme-group" role="group" aria-label="Tema del informe">
-      <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="true">Sistema</button>
-      <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false">Claro</button>
-      <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false">Oscuro</button>
+    <div class="controls">
+      <div class="lang-group" role="group" aria-label="Idioma / Language">
+        <button type="button" class="lang-btn" data-lang-choice="es" aria-pressed="true">ES</button>
+        <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="false">EN</button>
+      </div>
+      <div class="theme-group" role="group" aria-label="Tema del informe / Report theme">
+        <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="true" data-i18n="theme_system">Sistema</button>
+        <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false" data-i18n="theme_light">Claro</button>
+        <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false" data-i18n="theme_dark">Oscuro</button>
+      </div>
     </div>
   </header>
 
-  <h2>1. Evaluación de Calidad de Datos</h2>
+  <h2 data-i18n="sec_dq">1. Evaluación de Calidad de Datos</h2>
   <table>
     <thead>
-      <tr><th>Indicador de calidad</th><th class="num">Valor</th></tr>
+      <tr><th data-i18n="col_dq_indicator">Indicador de calidad</th><th class="num" data-i18n="col_value">Valor</th></tr>
     </thead>
     <tbody>
-      <tr><td>Filas importadas</td><td class="num">{{ dq.rows_imported }}</td></tr>
-      <tr><td>Registros válidos</td><td class="num">{{ dq.valid_records }}</td></tr>
-      <tr><td>Completitud de fechas</td><td class="num">{{ "%.1f"|format(dq.timestamp_completeness) }} %</td></tr>
-      <tr><td>Completitud de identificación de activos</td><td class="num">{{ "%.1f"|format(dq.asset_id_completeness) }} %</td></tr>
-      <tr><td>Completitud de modos de falla</td><td class="num">{{ "%.1f"|format(dq.failure_mode_completeness) }} %</td></tr>
+      <tr><td data-i18n="dq_rows">Filas importadas</td><td class="num">{{ dq.rows_imported }}</td></tr>
+      <tr><td data-i18n="dq_valid">Registros válidos</td><td class="num">{{ dq.valid_records }}</td></tr>
+      <tr><td data-i18n="dq_ts">Completitud de fechas</td><td class="num">{{ "%.1f"|format(dq.timestamp_completeness) }} %</td></tr>
+      <tr><td data-i18n="dq_asset">Completitud de identificación de activos</td><td class="num">{{ "%.1f"|format(dq.asset_id_completeness) }} %</td></tr>
+      <tr><td data-i18n="dq_mode">Completitud de modos de falla</td><td class="num">{{ "%.1f"|format(dq.failure_mode_completeness) }} %</td></tr>
     </tbody>
   </table>
 
   {% if dq.issues %}
-  <h3>Incidencias detectadas</h3>
+  <h3 data-i18n="sec_issues">Incidencias detectadas</h3>
   <ul class="issue-list">
     {% for issue in dq.issues %}
       <li>
         <span class="sev-{{ issue.severity.value | lower }}">[{{ issue.severity.value }}]</span>
         {{ issue.description }}
-        {% if issue.remediation %}<br><span class="meta">Recomendación: {{ issue.remediation }}</span>{% endif %}
+        {% if issue.remediation %}<br><span class="meta"><span data-i18n="remediation_prefix">Recomendación:</span> {{ issue.remediation }}</span>{% endif %}
       </li>
     {% endfor %}
   </ul>
   {% endif %}
 
-  <h2>2. Activos Críticos (Top 10 Bad Actors)</h2>
+  <h2 data-i18n="sec_bad_actors">2. Activos Críticos (Top 10 Bad Actors)</h2>
   <table>
     <thead>
       <tr>
-        <th>Activo</th>
-        <th class="num">Score compuesto</th>
-        <th class="num">Fallas</th>
-        <th class="num">Downtime (h)</th>
-        <th class="num">Costo ($)</th>
+        <th data-i18n="col_asset">Activo</th>
+        <th class="num" data-i18n="col_score">Score compuesto</th>
+        <th class="num" data-i18n="col_failures">Fallas</th>
+        <th class="num" data-i18n="col_downtime">Downtime (h)</th>
+        <th class="num" data-i18n="col_cost">Costo ($)</th>
       </tr>
     </thead>
     <tbody>
@@ -186,15 +196,15 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     </tbody>
   </table>
 
-  <h2>3. Métricas de Confiabilidad (Top 5 Activos)</h2>
+  <h2 data-i18n="sec_metrics">3. Métricas de Confiabilidad (Top 5 Activos)</h2>
   <table>
     <thead>
       <tr>
-        <th>Activo</th>
+        <th data-i18n="col_asset">Activo</th>
         <th class="num">MTBF (h)</th>
         <th class="num">MTTR (h)</th>
-        <th class="num">Disponibilidad (%)</th>
-        <th>Observaciones</th>
+        <th class="num" data-i18n="col_avail">Disponibilidad (%)</th>
+        <th data-i18n="col_notes">Observaciones</th>
       </tr>
     </thead>
     <tbody>
@@ -211,11 +221,97 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   </table>
 
   <footer>
-    Generado localmente por <strong>plant-reliability</strong> — Obra propia dedicada al
-    <a href="https://creativecommons.org/publicdomain/zero/1.0/">Dominio Público (CC0 1.0 Universal)</a>.
+    <span data-i18n="footer_prefix">Generado localmente por</span> <strong>plant-reliability</strong> — <span data-i18n="footer_mid">Obra propia dedicada al</span>
+    <a href="https://creativecommons.org/publicdomain/zero/1.0/" data-i18n="footer_license">Dominio Público (CC0 1.0 Universal)</a>.
   </footer>
 
   <script>
+    var I18N = {
+      es: {
+        doc_title: "Informe de Confiabilidad — plant-reliability",
+        title: "Informe Técnico de Confiabilidad de Planta",
+        generated_prefix: "Generado el",
+        generated_suffix: "con plant-reliability",
+        theme_system: "Sistema",
+        theme_light: "Claro",
+        theme_dark: "Oscuro",
+        sec_dq: "1. Evaluación de Calidad de Datos",
+        col_dq_indicator: "Indicador de calidad",
+        col_value: "Valor",
+        dq_rows: "Filas importadas",
+        dq_valid: "Registros válidos",
+        dq_ts: "Completitud de fechas",
+        dq_asset: "Completitud de identificación de activos",
+        dq_mode: "Completitud de modos de falla",
+        sec_issues: "Incidencias detectadas",
+        remediation_prefix: "Recomendación:",
+        sec_bad_actors: "2. Activos Críticos (Top 10 Bad Actors)",
+        col_asset: "Activo",
+        col_score: "Score compuesto",
+        col_failures: "Fallas",
+        col_downtime: "Downtime (h)",
+        col_cost: "Costo ($)",
+        sec_metrics: "3. Métricas de Confiabilidad (Top 5 Activos)",
+        col_avail: "Disponibilidad (%)",
+        col_notes: "Observaciones",
+        footer_prefix: "Generado localmente por",
+        footer_mid: "Obra propia dedicada al",
+        footer_license: "Dominio Público (CC0 1.0 Universal)"
+      },
+      en: {
+        doc_title: "Reliability Report — plant-reliability",
+        title: "Plant Reliability Technical Report",
+        generated_prefix: "Generated on",
+        generated_suffix: "with plant-reliability",
+        theme_system: "System",
+        theme_light: "Light",
+        theme_dark: "Dark",
+        sec_dq: "1. Data Quality Assessment",
+        col_dq_indicator: "Quality indicator",
+        col_value: "Value",
+        dq_rows: "Imported rows",
+        dq_valid: "Valid records",
+        dq_ts: "Timestamp completeness",
+        dq_asset: "Asset ID completeness",
+        dq_mode: "Failure mode completeness",
+        sec_issues: "Detected issues",
+        remediation_prefix: "Recommendation:",
+        sec_bad_actors: "2. Critical Assets (Top 10 Bad Actors)",
+        col_asset: "Asset",
+        col_score: "Composite score",
+        col_failures: "Failures",
+        col_downtime: "Downtime (h)",
+        col_cost: "Cost ($)",
+        sec_metrics: "3. Reliability Metrics (Top 5 Assets)",
+        col_avail: "Availability (%)",
+        col_notes: "Notes",
+        footer_prefix: "Generated locally by",
+        footer_mid: "Original work dedicated to the",
+        footer_license: "Public Domain (CC0 1.0 Universal)"
+      }
+    };
+
+    function applyLang(lang) {
+      var dict = I18N[lang] || I18N.es;
+      document.documentElement.lang = lang;
+      document.title = dict.doc_title;
+      document.querySelectorAll("[data-i18n]").forEach(function (el) {
+        var key = el.getAttribute("data-i18n");
+        if (dict[key]) {
+          el.textContent = dict[key];
+        }
+      });
+      document.querySelectorAll("[data-lang-choice]").forEach(function (b) {
+        b.setAttribute("aria-pressed", b.getAttribute("data-lang-choice") === lang ? "true" : "false");
+      });
+    }
+
+    document.querySelectorAll("[data-lang-choice]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        applyLang(btn.getAttribute("data-lang-choice"));
+      });
+    });
+
     document.querySelectorAll("[data-theme-choice]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var choice = btn.getAttribute("data-theme-choice");

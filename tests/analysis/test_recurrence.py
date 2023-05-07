@@ -9,31 +9,31 @@ def test_short_interval_recurrence():
         Event(
             event_id="1",
             asset_id="A1",
-            start_time=datetime(2024, 1, 1, 10, 0),
-            end_time=datetime(2024, 1, 1, 12, 0),
+            start_time=datetime(2021, 1, 1, 10, 0),
+            end_time=datetime(2021, 1, 1, 12, 0),
             state=AssetState.FAILED,
         ),
         Event(
             event_id="2",
             asset_id="A1",
-            start_time=datetime(2024, 1, 2, 10, 0),  # Failed again 22 hours later
-            end_time=datetime(2024, 1, 2, 12, 0),
+            start_time=datetime(2021, 1, 2, 10, 0),  # Failed again 22 hours later
+            end_time=datetime(2021, 1, 2, 12, 0),
             state=AssetState.FAILED,
         ),
         Event(
             event_id="3",
             asset_id="A2",
-            start_time=datetime(2024, 1, 1, 10, 0),
-            end_time=datetime(2024, 1, 1, 12, 0),
+            start_time=datetime(2021, 1, 1, 10, 0),
+            end_time=datetime(2021, 1, 1, 12, 0),
             state=AssetState.FAILED,
         ),
         Event(
             event_id="4",
             asset_id="A2",
             start_time=datetime(
-                2024, 1, 10, 10, 0
+                2021, 1, 10, 10, 0
             ),  # Failed again 9 days later (> 72h)
-            end_time=datetime(2024, 1, 10, 12, 0),
+            end_time=datetime(2021, 1, 10, 12, 0),
             state=AssetState.FAILED,
         ),
     ]

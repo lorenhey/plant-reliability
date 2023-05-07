@@ -1,45 +1,28 @@
 # plant-reliability
 
-`plant-reliability` transforma registros imperfectos de mantenimiento (CSV o Excel exportados de CMMS, ERP o planillas de planta) en ingeniería de confiabilidad reproducible y auditable.
+[Español](#español) · [English](#english)
 
-Interfaz web estática (procesamiento 100 % local en el navegador): [https://lorenhey.github.io/plant-reliability/](https://lorenhey.github.io/plant-reliability/)
+---
 
-## Principio fundamental
+## Español
 
-> «Una métrica de confiabilidad es inútil si el ingeniero no puede explicar exactamente cómo fue calculada.»
+Herramienta local en Python para analizar registros de mantenimiento industrial (CSV y Excel) y calcular indicadores de confiabilidad.
 
-Cada resultado relevante expone su ecuación, ventana de análisis, variables intermedias, eventos incluidos y exclusiones («Modo Explicación» / `explain`). Si faltan datos necesarios (por ejemplo, fechas de puesta en servicio o factores de Rendimiento y Calidad para OEE), el motor lo informa en lugar de inventar supuestos ocultos.
+Todo el procesamiento se ejecuta de forma local, sin servicios externos.
 
-## Capacidades principales
+### Funcionalidades
 
-- **Auditoría de calidad de datos:** detecta fechas faltantes, duraciones negativas (`failure_end < failure_start`) y eventos sin modo de falla antes de confiar en las estadísticas.
-- **Reconstrucción de líneas de tiempo:** calcula tiempos operativos y de parada a partir de los eventos registrados por activo.
-- **Métricas ISO 14224 / SMRP:** MTBF, MTTR, disponibilidad, tasa de falla (`λ = 1 / MTBF`) y OEE (solo calcula Disponibilidad cuando no se proveen Rendimiento y Calidad).
-- **Análisis de Weibull (2 parámetros):** estimación de factor de forma (`β`), vida característica (`η`), MTTF teórico, bondad de ajuste (`R²`) y gráficos de `R(t)`, `h(t)` y papel de probabilidad.
-- **Políticas de mantenimiento (PM vs. RTF):** comparación de costo horario esperado entre operar hasta la falla y reemplazo preventivo por edad (`t_p*`).
-- **Activos críticos (Bad Actors):** puntaje compuesto con pesos ajustables (frecuencia, downtime, costo y cronicidad) junto con las dimensiones crudas.
-- **Pareto 80/20:** agrupación por activo, modo de falla o tipo de mantenimiento según horas de parada, costo o cantidad de eventos.
-- **Fallas crónicas:** detección de recurrencia temporal de modos de falla dentro de una ventana configurable.
-- **Informes HTML autónomos:** exportación local para compartir o imprimir, sin dependencias externas.
+- Validación básica de datos de entrada (fechas faltantes, duraciones negativas, modos de falla sin clasificar).
+- Reconstrucción de líneas de tiempo por equipo (operación y parada).
+- Cálculo de MTBF, MTTR, disponibilidad y OEE (solo disponibilidad si faltan rendimiento y calidad).
+- Ajuste de distribución de Weibull de 2 parámetros (`beta`, `eta`, MTTF).
+- Comparación económica entre mantenimiento correctivo (run-to-failure) y reemplazo preventivo por edad.
+- Ranking de equipos críticos (bad actors), análisis de Pareto, tendencias periódicas y detección de fallas recurrentes.
+- Exportación de reportes en HTML e interfaz local en Streamlit.
 
-## Interfaz web (GitHub Pages)
+### Requisitos e instalación
 
-Disponible en [https://lorenhey.github.io/plant-reliability/](https://lorenhey.github.io/plant-reliability/) en HTML, CSS y JavaScript puros, sin CDNs externos ni envío de datos a servidores:
-
-1. **Resumen y métricas:** indicadores del activo en foco, parámetros opcionales de OEE, panel auditable «Auditar» y tabla comparativa de todos los activos.
-2. **Análisis de Weibull:** parámetros `β`, `η`, `MTTF`, `R²`, advertencias por tamaño de muestra y exportación de gráficos en SVG.
-3. **Políticas PM vs. RTF:** ajuste de costos `C_PM` y `C_CM` con curva de costo horario esperado `C(t_p)`.
-4. **Activos críticos:** ponderación interactiva y tabla multidimensional.
-5. **Pareto 80/20:** gráfico y tabla filtrables por dimensión y métrica.
-6. **Fallas crónicas:** detección de repeticiones en ventana configurable.
-7. **Datos e importación CSV:** reporte de calidad, carga de archivos `.csv` locales o pegado directo, y restauración del dataset sintético de demostración.
-8. **Metodología y CLI:** definiciones matemáticas, convenciones adoptadas y comandos reales del paquete Python.
-
-La interfaz incluye selector de apariencia **Sistema / Claro / Oscuro** (por defecto **Sistema**, con temas blanco y negro clásicos).
-
-## Instalación local (Python)
-
-Requiere Python 3.10+ (se recomienda `uv` o `pip`):
+Python 3.10 o superior.
 
 ```bash
 git clone https://github.com/lorenhey/plant-reliability.git
@@ -51,60 +34,134 @@ Con `uv`:
 
 ```bash
 uv sync
-uv run pytest
 ```
 
-## Uso rápido desde CLI
+### Uso (CLI)
 
 ```bash
-# Generar y analizar el dataset sintético de demostración
+# Generar y analizar el conjunto de datos sintético de ejemplo
 plant-reliability demo
 
-# Validar calidad de datos en un archivo propio (CSV o Excel)
+# Validar un archivo CSV o Excel
 plant-reliability validate mantenimiento.xlsx
 
-# Ejecutar análisis de Bad Actors
+# Calcular ranking de equipos críticos
 plant-reliability analyze mantenimiento.csv
 
-# Auditar paso a paso una métrica (MTBF, MTTR o AVAILABILITY)
+# Mostrar el desglose del cálculo de una métrica (MTBF, MTTR o AVAILABILITY)
 plant-reliability explain MTBF P-101 demo_dataset.csv
 
-# Generar un informe técnico HTML autónomo
-plant-reliability report demo_dataset.csv --output informe.html
+# Generar un reporte HTML
+plant-reliability report demo_dataset.csv --output reporte.html
 
-# Iniciar la interfaz local en Streamlit
+# Abrir la interfaz local (Streamlit)
 plant-reliability serve
 ```
 
-## Formato de datos de entrada (CSV / Excel)
+### Formato de entrada
 
-Columnas reconocidas por defecto:
+Columnas reconocidas por defecto en CSV y Excel:
 
-- `equipment`: identificador o tag del activo (ej. `P-101`, `C-201`).
-- `failure_start`: inicio de falla (`YYYY-MM-DD HH:MM:SS`).
-- `failure_end`: devolución a servicio / fin de reparación.
-- `maintenance_type`: tipo de intervención (`CORRECTIVE`, `PREVENTIVE`, `INSPECTION`).
-- `failure_mode`: código o descripción del modo de falla (ej. `BEARING_FAIL`, `SEAL_LEAK`).
-- `cost`: costo total de la intervención.
-- `work_order`: identificador de orden de trabajo (ej. `WO-94664`).
+- `equipment`: identificador del equipo (ej. `P-101`)
+- `failure_start`: inicio de falla (`YYYY-MM-DD HH:MM:SS`)
+- `failure_end`: fin de reparación / vuelta a servicio
+- `maintenance_type`: `CORRECTIVE`, `PREVENTIVE` o `INSPECTION`
+- `failure_mode`: código o nombre del modo de falla
+- `cost`: costo de la intervención
+- `work_order`: número de orden de trabajo
 
-## Estructura del repositorio
+El archivo `demo_dataset.csv` incluido contiene únicamente datos sintéticos.
 
-- `index.html`, `css/style.css`, `js/`: aplicación web estática (GitHub Pages), 100 % código propio sin CDNs.
-- `src/plant_reliability/core/`: modelo de dominio, reconstrucción de líneas de tiempo, métricas y validación de calidad.
-- `src/plant_reliability/analysis/`: motores de Weibull, políticas de mantenimiento, Pareto, Bad Actors, tendencias y recurrencia.
-- `src/plant_reliability/importers/`: importadores CSV y Excel con perfiles de mapeo.
-- `src/plant_reliability/reporting/`: generador de informes técnicos HTML autónomos.
-- `src/plant_reliability/cli/`: comandos de terminal `plant-reliability`.
-- `src/plant_reliability/ui/`: interfaz local en Streamlit.
-- `tests/`: pruebas unitarias y de regresión.
+### Pruebas
 
-## Privacidad y datos de demostración
+```bash
+uv run pytest
+```
 
-Todo el procesamiento ocurre localmente. El dataset incluido (`demo_dataset.csv` y `js/plant-data.js`) es completamente sintético y no corresponde a ninguna planta real.
+### Licencia
 
-## Licencia — Dominio Público (CC0 1.0 Universal)
+El código propio, tests, datos sintéticos y documentación de este repositorio se dedican al dominio público bajo [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) (ver [LICENSE](LICENSE)).
 
-Toda la obra original contenida en este repositorio (código fuente Python, tests, interfaz web estática HTML/CSS/JS, dataset sintético de demostración y documentación) se dedica al **Dominio Público** bajo **[CC0 1.0 Universal (CC0-1.0)](https://creativecommons.org/publicdomain/zero/1.0/)**. Consultá el texto legal completo en [LICENSE](LICENSE).
+Las dependencias externas declaradas en [pyproject.toml](pyproject.toml) conservan sus respectivas licencias originales.
 
-Las dependencias externas de Python declaradas en [pyproject.toml](pyproject.toml) (como `numpy`, `pandas`, `scipy`, `pydantic`, `openpyxl`, `jinja2`, `plotly`, `matplotlib`, `streamlit`, `typer`, `pyyaml`, `pytest` y `ruff`) no forman parte de esta dedicación y conservan sus respectivas licencias originales.
+---
+
+## English
+
+Local Python tool for analyzing industrial maintenance logs (CSV and Excel) and computing reliability indicators.
+
+All processing runs locally with no external services.
+
+### Features
+
+- Basic input data validation (missing timestamps, negative durations, unclassified failure modes).
+- Per-asset timeline reconstruction (running and downtime intervals).
+- Calculation of MTBF, MTTR, availability, and OEE (availability-only when performance and quality are missing).
+- Two-parameter Weibull distribution fitting (`beta`, `eta`, MTTF).
+- Economic comparison between run-to-failure corrective maintenance and age-based preventive replacement.
+- Critical asset ranking (bad actors), Pareto analysis, periodic trends, and chronic/recurrent failure detection.
+- HTML report export and local Streamlit interface.
+
+### Requirements and installation
+
+Python 3.10 or higher.
+
+```bash
+git clone https://github.com/lorenhey/plant-reliability.git
+cd plant-reliability
+pip install -e .
+```
+
+With `uv`:
+
+```bash
+uv sync
+```
+
+### Usage (CLI)
+
+```bash
+# Generate and analyze the synthetic sample dataset
+plant-reliability demo
+
+# Validate a CSV or Excel file
+plant-reliability validate mantenimiento.xlsx
+
+# Compute the critical asset (bad actors) ranking
+plant-reliability analyze mantenimiento.csv
+
+# Show the step-by-step calculation breakdown for a metric (MTBF, MTTR, or AVAILABILITY)
+plant-reliability explain MTBF P-101 demo_dataset.csv
+
+# Generate an HTML report
+plant-reliability report demo_dataset.csv --output reporte.html
+
+# Launch the local web interface (Streamlit)
+plant-reliability serve
+```
+
+### Input format
+
+Default recognized columns in CSV and Excel:
+
+- `equipment`: asset identifier (e.g. `P-101`)
+- `failure_start`: failure start timestamp (`YYYY-MM-DD HH:MM:SS`)
+- `failure_end`: repair end / return to service timestamp
+- `maintenance_type`: `CORRECTIVE`, `PREVENTIVE`, or `INSPECTION`
+- `failure_mode`: failure mode code or name
+- `cost`: intervention cost
+- `work_order`: work order number
+
+The included `demo_dataset.csv` file contains synthetic data only.
+
+### Tests
+
+```bash
+uv run pytest
+```
+
+### License
+
+Original code, tests, synthetic data, and documentation in this repository are dedicated to the public domain under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) (see [LICENSE](LICENSE)).
+
+External dependencies declared in [pyproject.toml](pyproject.toml) retain their respective original licenses.

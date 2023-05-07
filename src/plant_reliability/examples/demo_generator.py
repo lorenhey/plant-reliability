@@ -33,7 +33,7 @@ def generate_demo_dataset(output_dir: str = ".") -> Path:
             mtbf_days = np.random.uniform(45, 120)
             mttr_hours = np.random.uniform(2, 8)
 
-        while current_date < datetime(2025, 12, 31):
+        while current_date < datetime(2022, 12, 31):
             if asset == "C-201":
                 # Simulated wear-out: time between failures decreases
                 time_to_fail = np.random.weibull(2.5) * mtbf_days
@@ -43,7 +43,7 @@ def generate_demo_dataset(output_dir: str = ".") -> Path:
 
             fail_date = current_date + timedelta(days=time_to_fail)
 
-            if fail_date > datetime(2025, 12, 31):
+            if fail_date > datetime(2022, 12, 31):
                 break
 
             repair_time = np.random.exponential(mttr_hours)
@@ -78,7 +78,7 @@ def generate_demo_dataset(output_dir: str = ".") -> Path:
     events[5]["failure_mode"] = None
 
     # 2. Negative repair duration
-    bad_fail = datetime(2024, 5, 1)
+    bad_fail = datetime(2021, 5, 1)
     bad_repair = bad_fail - timedelta(hours=2)
     events.append(
         {
